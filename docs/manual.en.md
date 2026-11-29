@@ -507,6 +507,42 @@ Sky plot (GPS blue, BeiDou orange, filled when used), signal bars of the satelli
 satellites, altitude, UTC and local time. **The menu key switches the GPS on / off.** With a fix the clock is set from
 the GPS; APRS and the satellite screen can use the GPS location.
 
+### Calculator
+
+Main menu → Calculator. The four operations, executed at once: pressing an operator again replaces it, `2 + 3 x 4` is
+`(2 + 3) x 4`, the line over the entry box always shows what is not computed yet, and the operator waiting for its
+right operand is highlighted in the cross below.
+
+| Key | What |
+|---|---|
+| digits | type a number |
+| `*` | the decimal point (one per number) |
+| `#` | the sign ± |
+| ▲ / ▼ / ◀ / ▶ | + − x ÷ |
+| **menu key** | short: `=`; **long: everything back to 0** (AC), the screen stays |
+| **back key** | short: one step back (below); **long: out of the calculator at once** |
+
+**A short press of the back key does one thing only**, the one the bottom bar's right label says:
+
+1. the error page (Divide by zero / Overflow shows): cleared back to 0, the screen stays (`AC`);
+2. a number is being typed: its last character goes; empty shows 0, the screen stays (`Delete`);
+3. only an operator is pending (like `12 +`): it is taken back. A left operand that was typed goes back into the
+   entry and the backspacing continues on it; a computed intermediate result stays shown (`Cancel`);
+4. a computed result shows (not 0): cleared back to 0, the screen stays (`AC`);
+5. already 0: out to the main menu (`Back`).
+
+The rest:
+
+- after `=` a digit starts a new expression; after `=` an operator keeps computing with the result; `=` after `=`
+  does nothing (the last operation is not repeated).
+- decimal fixed point, 9 significant digits: `0.1 + 0.2 = 0.3`; `1 / 3 x 3 = 0.999999999`. What the fixed form
+  cannot hold shows as scientific notation (`1e-18`, `9.99999998e17`); the window is about ±10⁹⁹.
+- a division by zero shows Divide by zero; a result out of the window shows Overflow. Any digit clears the error
+  for a new expression.
+- every visit starts from 0, the last result is not kept.
+- the side keys, the PTT and the knob do nothing in the calculator (a lone SK1 still toggles the backlight, that one
+  is global, see 1. Keys).
+
 ---
 
 ## 11. Options

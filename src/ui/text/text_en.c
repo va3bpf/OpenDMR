@@ -484,4 +484,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_RF_NO_LOCK] = "RF NO LOCK",
     [TEXT_UI_RF_NO_LOCK_HINT] = "TX off: Firmware info",
     [TEXT_KEY_UNLOCK] = "Unlock",
+    [TEXT_CALCULATOR] = "Calculator",
+    [TEXT_CALC_OVERFLOW] = "Overflow",
+    [TEXT_CALC_DIV_ZERO] = "Divide by zero",
 };

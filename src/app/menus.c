@@ -40,6 +40,7 @@
 #include "extra_options.h"
 #include "text.h"
 #include "options.h"
+#include "calculator.h"
 #include "contacts.h"
 #include "channel_details.h"
 #include "rssi_screen.h"
@@ -347,7 +348,8 @@ static const ui_item_t main_menu_items[] = {
     {TEXT_SATELLITE, ICONS_SATELLITE, UI_ITEM_SCREEN, &satellite_screen, NULL},
     {TEXT_GPS, ICONS_LOCATION, UI_ITEM_SCREEN, &gps_screen, NULL},
     {TEXT_SCAN_LOCKOUTS, ICONS_SCAN, UI_ITEM_SCREEN, &pick_list_screen, (void *)&lockouts_list},
-};
+    {TEXT_CALCULATOR, ICONS_KEYPAD, UI_ITEM_SCREEN, &calculator_screen, NULL}, // last: quick_menus[] holds
+};                                                                            // &main_menu_items[i] by index
 
 const ui_list_t main_menu = {
     .title = TEXT_MENU,
