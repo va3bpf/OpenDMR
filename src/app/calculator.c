@@ -298,8 +298,8 @@ static void draw(void)
                 draw_fill_rect(220 - w - 20, BIG_Y + font_roboto42_bold.ascent - 15, 14, 3, THEME_COLOUR_TEXT);
             }
         } else if (font_text_width(&font_roboto32_bold, s) <= BIG_WIDTH) { // any signed, dotted or scientific
-            draw_text(228, BIG_Y, s, &font_roboto32_bold, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT); // one-liner,
-            // the digits 8 px further right than the 42 px ones, so their smaller ink does not look like it
+            draw_text(224, BIG_Y, s, &font_roboto32_bold, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT); // one-liner,
+            // the digits 4 px further right than the 42 px ones, so their smaller ink does not look like it
             // floats in the middle of the box
         } else {
             draw_big_wrapped(s, THEME_COLOUR_TEXT); // 22 px over up to three lines
