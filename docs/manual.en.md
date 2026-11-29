@@ -535,8 +535,11 @@ The rest:
 
 - after `=` a digit starts a new expression; after `=` an operator keeps computing with the result; `=` after `=`
   does nothing (the last operation is not repeated).
-- decimal fixed point, 9 significant digits: `0.1 + 0.2 = 0.3`; `1 / 3 x 3 = 0.999999999`. What the fixed form
-  cannot hold shows as scientific notation (`1e-18`, `9.99999998e17`); the window is about ±10⁹⁹.
+- decimal, 34 significant digits (IEEE 754 decimal128, on IBM's decNumber library), rounded half to even:
+  `0.1 + 0.2 = 0.3`, every digit typed is kept, and the last digit of
+  `1234567890123456789012345678901234 + 1` is right. The window is about ±10⁹⁹⁹⁹⁹⁹.
+- the display steps down: 42 px for up to nine digits, 32 px while it fits one line, else 22 px over two or three
+  lines of 19 digits; what the fixed form cannot hold shows as scientific notation (`1e68`, `1e-33`).
 - a division by zero shows Divide by zero; a result out of the window shows Overflow. Any digit clears the error
   for a new expression.
 - every visit starts from 0, the last result is not kept.

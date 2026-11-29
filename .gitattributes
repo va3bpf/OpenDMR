@@ -1,3 +1,10 @@
 *.cmd text eol=crlf
 *.bin binary
 SHA256SUMS.txt text eol=lf
+# IBM's decNumber byte for byte as in its package (CRLF line endings), src/decnumber/README.md
+src/decnumber/decNumber.c -text
+src/decnumber/decNumber.h -text
+src/decnumber/decNumberLocal.h -text
+src/decnumber/decContext.c -text
+src/decnumber/decContext.h -text
+src/decnumber/ICU-license.html -text

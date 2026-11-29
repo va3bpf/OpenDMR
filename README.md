@@ -132,6 +132,7 @@ py tools\release\make_release.py --publish    # 再建 GitHub Release（tag v<�
 | `src/startup/crt0.S` | C-SKY 的启动文件，无许可声明 |
 | `src/graphics/fonts/roboto*.c`、`src/ui/text/text*` | 生成的数据（字体见下；文字表来自 OpenGD77 的语言文件） |
 | `src/freertos/` | FreeRTOS，MIT |
+| `src/decnumber/` | IBM 的 decNumber 3.68（计算器的算术），ICU 许可（宽松；全文在 src/decnumber/LICENSE.md，NOTICE 有副本） |
 | `vocoder/` | 自己写的；解码器从 mbelib（ISC）移植。AMBE+2 是 DVSI 的专利技术，商用前要做专利检索 |
 | `p25/` | 自己写的；IMBE 参数解码和表从 mbelib、帧内位置从 DSD 移植（ISC）。IMBE 也是 DVSI 的技术，同上 |
 | `ysf/`、`src/services/ysf_*` | 自己写的，依据八重洲公开的《Amateur Radio Digital Standards》；MMDVMHost 等开源实现只读了文档和事实（数值、表格），没有用代码。语音用 AMBE+2，同 `vocoder/` |

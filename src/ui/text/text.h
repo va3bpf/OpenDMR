@@ -491,6 +491,7 @@ typedef enum {
     TEXT_CALCULATOR,
     TEXT_CALC_OVERFLOW,
     TEXT_CALC_DIV_ZERO,
+    TEXT_CALC_INVALID,
     TEXT_COUNT
 } text_id_t;
 

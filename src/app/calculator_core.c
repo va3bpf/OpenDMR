@@ -7,8 +7,8 @@
  * 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
  *    disclaimer.
  *
- * 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
- *    disclaimer in the documentation and/or other materials provided with the distribution.
+ * 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+ *    following disclaimer in the documentation and/or other materials provided with the distribution.
  *
  * 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
  *    products derived from this software without specific prior written permission.
@@ -27,13 +27,14 @@
  */
 
 /*
- * OpenDMR, the calculator's numbers and rules (docs/manual.md). Decimal fixed point, 9 significant digits, no
- * floating point anywhere: value = mant x 10^exp with |mant| < 1e9, so 0.1 + 0.2 is exactly 0.3 and 1 / 3 x 3 is
- * 0.999999999. |value| >= 1e12, a division by zero and a text that would not fit the screen even at the smallest
- * font are ERROR. Immediate execution: 2 + 3 x 4 is (2 + 3) x 4, and what is pending is always on the screen.
+ * OpenDMR, the calculator's numbers and rules (docs/manual.md). The arithmetic is IBM's decNumber (src/decnumber,
+ * kept as IBM published it): decimal, CALC_DIGITS significant digits rounded half to even as IEEE 754 has it, values
+ * from 1e-999999 to 1e999999. So 0.1 + 0.2 is exactly 0.3, every digit typed is kept, and a square of a 34 digit
+ * number is right to its last digit. A division by zero, a value out of that range and an operation with no value
+ * are ERROR. Immediate execution: 2 + 3 x 4 is (2 + 3) x 4, and what is pending is always on the screen.
  *
- * This file is pure: no hardware, no draws, no sounds. The screen (calculator.c) turns false returns into the
- * error sound and the queries into pixels; every judgement the bottom bar shows, calc_back() acts on too.
+ * This file is pure: no hardware, no draws, no sounds. The screen (calculator.c) turns false returns into the error
+ * sound and the queries into pixels; every judgement the bottom bar shows, calc_back() acts on too.
  */
 
 #include <string.h>
@@ -41,264 +42,295 @@
 #include "calculator_core.h"
 #include "text.h"
 
-#define DEC_MANT_MAX 999999999LL       // 9 significant digits
-#define DEC_EXP_MAX  99                // |value| stays under 1e99: the int8_t exponent's window, what a chain of
-#define DEC_EXP_MIN  (-99)             // multiplications or divisions can reach is an ERROR beyond it
-#define ENTRY_MAX    11                // characters in the entry: "0.123456789"
-#define DEC_FIXED_MAX 18               // the fixed form is used until this many characters, then scientific
-
-// The digits of s, s > 0, counted without writing them anywhere
-static int dec_count_digits(int64_t s)
+// decNumber's settings, the same for every operation: CALC_DIGITS of precision, half to even (IEEE 754's rounding),
+// and the widest exponent range its ln, exp and power take (DEC_MAX_MATH), so the unary operations of 2ndF need no
+// other context. No trap turns a failed operation into a NaN behind our back: the status flags are read here
+static void context(decContext *set)
 {
-    int d = 1;
-
-    for (; s >= 10; s /= 10) {
-        d++;
-    }
-    return d;
+    decContextDefault(set, DEC_INIT_BASE);
+    set->digits = CALC_DIGITS;
+    set->round = DEC_ROUND_HALF_EVEN;
+    set->emax = DEC_MAX_MATH;
+    set->emin = -DEC_MAX_MATH;
+    set->traps = 0;
 }
 
-// s > 0 only: the decimal text, no exponent ever
-static int dec_digits(int64_t s, char *out)
+// The kind of failure an operation's status flags mean, CALC_ERR_NONE when they mean none. The flags that only tell
+// (inexact, rounded, clamped, subnormal, underflow: 1e-1000000 underflows to 0, as in every decimal arithmetic) are
+// not failures. 0 / 0 is DEC_Division_undefined as well as DEC_Division_by_zero
+static calc_error_t failure_kind(uint32_t status)
 {
-    char tmp[20];
-    int d = 0;
-
-    do {
-        tmp[d++] = (char)('0' + s % 10);
-        s /= 10;
-    } while (s);
-    for (int i = 0; i < d; i++) {
-        out[i] = tmp[d - 1 - i];
+    if (status & (DEC_Division_by_zero | DEC_Division_undefined)) {
+        return CALC_ERR_ZERO;
     }
-    return d;
+    if (status & (DEC_Overflow | DEC_Insufficient_storage)) {
+        return CALC_ERR_RANGE;
+    }
+    if (status & (DEC_Invalid_operation | DEC_Conversion_syntax | DEC_Invalid_context)) {
+        return CALC_ERR_INVALID;
+    }
+    return CALC_ERR_NONE;
 }
 
-// Fold s x 10^e into a dec_t: 9 significant digits kept (the rest cut off), trailing zeros removed, false when the
-// value would leave the 1e-99 .. 1e99 window. Every result of the four operations and every entry comes through here
-static bool dec_from_i64(dec_t *r, int64_t s, int e)
+// A value taken apart for the screen: its digits and the power of ten of the first one, so both forms can be laid
+// out and measured before anything is written
+typedef struct {
+    bool negative;
+    char digits[CALC_DIGITS + 1]; // the coefficient: "25" for 2.5 and for 2500000, "0" for 0
+    int  adj;                     // the value is 0.digits x 10^(adj + 1): 0 for 2.5, 6 for 2500000, -3 for 0.0025
+} parts_t;
+
+// The value as decNumber writes it ("2.5", "-0.0025", "1.5E+40", "0") taken apart
+static void split(const decNumber *v, parts_t *p)
 {
-    if (s == 0) {
-        r->mant = 0;
-        r->exp = 0;
-        return true;
+    char s[CALC_DIGITS + 16]; // the digits, the point, the sign, "E" and the 7 digits of an exponent
+
+    decNumberToString(v, s);
+    const char *r = s;
+
+    p->negative = (*r == '-');
+    if (*r == '-' || *r == '+') {
+        r++;
     }
 
-    while (s > DEC_MANT_MAX || s < -DEC_MANT_MAX) { // |s| starts under 1e19, so ten times at most
-        s /= 10;
-        e++;
-    }
-    while (s % 10 == 0) { // the mantissa stays tight: 120000000 is 12 x 10^7
-        s /= 10;
-        e++;
-    }
+    char *o = p->digits;
+    int before = 0;  // the digits in front of the point
+    bool point = false;
 
-    // value = s x 10^e with s of d digits: it is 1e99 or more exactly when e + d > DEC_EXP_MAX. No scaling loop:
-    // with the window at 1e99 an int64_t could not hold the scaled value to compare it
-    int d = dec_count_digits((s > 0) ? s : -s);
-    if (e + d > DEC_EXP_MAX || e < DEC_EXP_MIN) {
+    for (; *r != '\0' && *r != 'E'; r++) {
+        if (*r == '.') {
+            point = true;
+            continue;
+        }
+        *o++ = *r;
+        if (!point) {
+            before++;
+        }
+    }
+    *o = '\0';
+
+    int exponent = 0;
+    bool down = false;
+
+    if (*r != '\0') {
+        r++;
+        if (*r == '-') {
+            down = true;
+            r++;
+        } else if (*r == '+') {
+            r++;
+        }
+        for (; *r >= '0' && *r <= '9'; r++) {
+            exponent = exponent * 10 + (*r - '0');
+        }
+    }
+    p->adj = before - 1 + (down ? -exponent : exponent);
+
+    // The trailing zeros of a value that is not 0 are not shown: what the arithmetic keeps as 2.50, 2.000...0 (the
+    // precision the operands had) reads as 2.5 and 2, the way a calculator shows it. Not for a 0 (0.0 stays 0)
+    while (o > p->digits + 1 && o[-1] == '0' && p->digits[0] != '0') {
+        o--;
+    }
+    *o = '\0';
+}
+
+// How many characters the plain form takes: the sign, the digits, their point, the zeros on either side
+static int plain_length(const parts_t *p)
+{
+    int d = (int)strlen(p->digits);
+    int n = p->negative ? 1 : 0;
+
+    if (p->adj >= d - 1) {
+        return n + p->adj + 1; // the digits, then zeros (2500000), or the one digit of 0
+    }
+    if (p->adj >= 0) {
+        return n + d + 1; // the digits with the point inside (2.5)
+    }
+    return n + d - p->adj + 1; // "0." and the zeros before the digits (0.0025)
+}
+
+// The plain form into a place with room characters: false (and nothing written) when it would not fit. The length is
+// known first (plain_length), so a value like 1e999999 never writes the million characters of its plain form
+static bool write_plain(const parts_t *p, char *buf, size_t room)
+{
+    if ((size_t)plain_length(p) > room) {
         return false;
     }
 
-    r->mant = (int32_t)s;
-    r->exp = (int8_t)e; // the window keeps e in -99 .. 90, int8_t holds it
+    char *o = buf;
+    int d = (int)strlen(p->digits);
+
+    if (p->negative) {
+        *o++ = '-';
+    }
+    if (p->adj >= d - 1) {
+        memcpy(o, p->digits, (size_t)d);
+        o += d;
+        for (int i = d; i <= p->adj; i++) {
+            *o++ = '0';
+        }
+    } else if (p->adj >= 0) {
+        memcpy(o, p->digits, (size_t)(p->adj + 1));
+        o += p->adj + 1;
+        *o++ = '.';
+        memcpy(o, p->digits + p->adj + 1, (size_t)(d - p->adj - 1));
+        o += d - p->adj - 1;
+    } else {
+        *o++ = '0';
+        *o++ = '.';
+        for (int i = 0; i < -p->adj - 1; i++) {
+            *o++ = '0';
+        }
+        memcpy(o, p->digits, (size_t)d);
+        o += d;
+    }
+    *o = '\0';
     return true;
 }
 
-static const int64_t POW10[10] = {1LL,       10LL,       100LL,      1000LL,     10000LL,
-                                  100000LL,  1000000LL,  10000000LL, 100000000LL, 1000000000LL};
-
-// The exponent difference bigger than 9 means the smaller number is below the 9th digit of the bigger one: it has
-// nothing to give and goes. d <= 9 keeps (1e9 x 1e9) = 1e18 under the int64_t limit
-static bool dec_add(const dec_t *a, const dec_t *b, dec_t *r)
+// How many characters the scientific form takes ("2.5e-7", "-1e40": the digits, their point, the 'e', both signs)
+static int sci_length(const parts_t *p)
 {
-    int d = a->exp - b->exp;
+    int d = (int)strlen(p->digits);
+    int n = d + (d > 1 ? 1 : 0) + 1; // the digits, their point, the 'e'
+    int a = p->adj < 0 ? -p->adj : p->adj;
 
-    if (d < 0) {
-        const dec_t *t = a;
-        a = b;
-        b = t;
-        d = -d;
+    if (p->negative) {
+        n++;
     }
-    if (d > 9) {
-        *r = *a;
-        return true;
+    if (p->adj < 0) {
+        n++;
     }
-    return dec_from_i64(r, (int64_t)a->mant * POW10[d] + (int64_t)b->mant, b->exp);
+    do {
+        n++;
+        a /= 10;
+    } while (a > 0);
+    return n;
 }
 
-static bool dec_sub(const dec_t *a, const dec_t *b, dec_t *r)
+static void write_sci(const parts_t *p, char *buf)
 {
-    dec_t n;
-
-    n.mant = -b->mant;
-    n.exp = b->exp;
-    return dec_add(a, &n, r);
-}
-
-static bool dec_mul(const dec_t *a, const dec_t *b, dec_t *r)
-{
-    return dec_from_i64(r, (int64_t)a->mant * (int64_t)b->mant, (int)a->exp + (int)b->exp);
-}
-
-// q = |ma| x 1e9 / |mb|, rounded to the nearest (|ma| x 1e9 < 1e18): the 9 digits the display can hold, the best
-// there are. 1 / 3 is 0.333333333 and 1 / 3 x 3 is 0.999999999, the same way a four-function calculator rounds
-static bool dec_div(const dec_t *a, const dec_t *b, dec_t *r)
-{
-    if (b->mant == 0) {
-        return false;
-    }
-    int64_t ma = a->mant, mb = b->mant;
-    bool neg = (ma < 0) != (mb < 0);
-
-    if (ma < 0) {
-        ma = -ma;
-    }
-    if (mb < 0) {
-        mb = -mb;
-    }
-    int64_t q = (ma * 1000000000LL + mb / 2) / mb;
-
-    if (neg) {
-        q = -q;
-    }
-    return dec_from_i64(r, q, (int)a->exp - (int)b->exp - 9);
-}
-
-// The plain decimal text of v: "-0.000000001", "120000000", "12.345". buf needs 24 bytes
-static void dec_format(const dec_t *v, char *buf)
-{
-    char digits[20];
-    bool neg = v->mant < 0;
-    int d = dec_digits(neg ? -(int64_t)v->mant : (int64_t)v->mant, digits);
-    int p = d + v->exp; // where the point sits from the left end of the digits
     char *o = buf;
-
-    if (neg) {
-        *o++ = '-';
-    }
-    if (p <= 0) { // 0.000000001
-        *o++ = '0';
-        *o++ = '.';
-        for (int i = p; i < 0; i++) {
-            *o++ = '0';
-        }
-        for (int i = 0; i < d; i++) {
-            *o++ = digits[i];
-        }
-    } else if (p >= d) { // 120000000
-        for (int i = 0; i < d; i++) {
-            *o++ = digits[i];
-        }
-        for (int i = d; i < p; i++) {
-            *o++ = '0';
-        }
-    } else { // 12.345
-        for (int i = 0; i < p; i++) {
-            *o++ = digits[i];
-        }
-        *o++ = '.';
-        for (int i = p; i < d; i++) {
-            *o++ = digits[i];
-        }
-    }
-    *o = '\0';
-}
-
-// Scientific: D.DDDDDDDDeXX with the digits there are (the trailing zeros are gone already), "-9.99999999e-99" at
-// the most, 15 characters. buf needs 24 bytes
-static void dec_format_sci(const dec_t *v, char *buf)
-{
-    char digits[20];
-    bool neg = v->mant < 0;
-    int d = dec_digits(neg ? -(int64_t)v->mant : (int64_t)v->mant, digits);
-    int e10 = d + v->exp - 1; // the exponent of the leading digit
-    char *o = buf;
-
-    if (neg) {
-        *o++ = '-';
-    }
-    *o++ = digits[0];
-    if (d > 1) {
-        *o++ = '.';
-        for (int i = 1; i < d; i++) {
-            *o++ = digits[i];
-        }
-    }
-    *o++ = 'e';
-    if (e10 < 0) {
-        *o++ = '-';
-    }
-    int m = (e10 < 0) ? -e10 : e10;
-    char eb[4];
+    int d = (int)strlen(p->digits);
+    int a = p->adj < 0 ? -p->adj : p->adj;
+    char exponent[10]; // 999999 and its end
     int n = 0;
 
+    if (p->negative) {
+        *o++ = '-';
+    }
+    *o++ = p->digits[0];
+    if (d > 1) {
+        *o++ = '.';
+        memcpy(o, p->digits + 1, (size_t)(d - 1));
+        o += d - 1;
+    }
+    *o++ = 'e';
+    if (p->adj < 0) {
+        *o++ = '-';
+    }
     do {
-        eb[n++] = (char)('0' + m % 10);
-        m /= 10;
-    } while (m);
-    while (n) {
-        *o++ = eb[--n];
+        exponent[n++] = (char)('0' + a % 10);
+        a /= 10;
+    } while (a > 0);
+    while (n > 0) {
+        *o++ = exponent[--n];
     }
     *o = '\0';
 }
 
-// The display form: fixed while it stays at DEC_FIXED_MAX characters, else scientific. The fixed length is known
-// before anything is written (digits, point, sign, the leading zeros), so neither form writes more than 18
-// characters and the caller's 24 bytes always hold it — the value's exponent goes to 90, its fixed form would
-// not fit any buffer
-static void dec_format_auto(const dec_t *v, char *buf)
+// The value as text for a place with room characters: the plain form when it fits, else the scientific one with as
+// many of the digits as fit, the value rounded to them the way the arithmetic rounds (half to even). The shortest
+// form there is, "1e-999999", takes 9 characters: a room of at least that never gets more than it asked for
+static void dec_fit(const decNumber *v, char *buf, size_t room)
 {
-    bool neg = v->mant < 0;
-    int d = dec_count_digits(neg ? -(int64_t)v->mant : (int64_t)v->mant);
-    int p = d + v->exp; // where the point sits in the fixed form
-    int len = neg ? 1 : 0;
-
-    if (p <= 0) {
-        len += 2 - p + d; // "0." and the zeros before the digits
-    } else if (p >= d) {
-        len += p;         // the digits and the zeros after them
-    } else {
-        len += d + 1;     // the digits and the point between them
+    if (decNumberIsZero(v)) { // also the -0 of 0 x -5: a calculator shows 0
+        strcpy(buf, "0");
+        return;
     }
 
-    if (len <= DEC_FIXED_MAX) {
-        dec_format(v, buf);
-    } else {
-        dec_format_sci(v, buf);
+    parts_t p;
+
+    split(v, &p);
+    if (write_plain(&p, buf, room)) {
+        return;
+    }
+
+    for (;;) {
+        int len = sci_length(&p);
+        int d = (int)strlen(p.digits);
+
+        if (len <= (int)room || d == 1) { // one digit and still too long: the exponent alone is longer than the room
+            write_sci(&p, buf);
+            return;
+        }
+
+        int keep = d - (len - room); // the digits that fit; the rounding may carry into the exponent (9.9e99 turns
+        decContext set;              // into 1e100), so what comes out is measured again
+        decNumber rounded;
+
+        context(&set);
+        set.digits = keep;
+        decNumberPlus(&rounded, v, &set); // v rounded to keep digits
+        split(&rounded, &p);
     }
 }
 
-// The entry as a dec_t: its digits, the dot gives the fraction digits, negative the sign. An entry is at most
-// 11 characters, so the value is under 1e12 and this never fails on a well kept state
-static void entry_to_dec(const calc_t *c, dec_t *d)
+// The entry as a number: its digits, the dot gives the fraction digits, negative the sign. False for a text that is
+// no number, which the actions do not produce ("1e" and the like, while the exponent of a function's result is
+// being deleted): the caller lands on the error page
+static bool entry_value(const calc_t *c, decNumber *out)
 {
-    int64_t v = 0;
-    int frac = 0;
-    bool after_dot = false;
+    char s[CALC_ENTRY_MAX + 2]; // the sign and the entry
+    decContext set;
 
-    for (const char *p = c->entry; *p; p++) {
-        if (*p == '.') {
-            after_dot = true;
+    if (c->negative) {
+        s[0] = '-';
+        strcpy(s + 1, c->entry);
+    } else {
+        strcpy(s, c->entry);
+    }
+    context(&set);
+    decNumberFromString(out, s, &set);
+    return (set.status & DEC_Conversion_syntax) == 0;
+}
+
+// The digits of the entry that count, from the first one that is not a zero ("0.000" has none yet): what the
+// CALC_DIGITS limit is about
+static int entry_significant(const char *entry)
+{
+    int n = 0;
+    bool started = false;
+
+    for (; *entry != '\0'; entry++) {
+        if (*entry == '.') {
             continue;
         }
-        v = v * 10 + (*p - '0');
-        if (after_dot) {
-            frac++;
+        if (*entry != '0') {
+            started = true;
+        }
+        if (started) {
+            n++;
         }
     }
-    if (c->negative) {
-        v = -v;
-    }
-    dec_from_i64(d, v, -frac);
+    return n;
+}
+
+// The operation left an error: everything goes, the error page comes (what kind is kept for its words)
+static void fail(calc_t *c, calc_error_t err)
+{
+    c->entry[0] = '\0';
+    c->negative = false;
+    c->op = 0;
+    c->state = CALC_ERROR;
+    c->err = err;
 }
 
 void calc_reset(calc_t *c)
 {
     c->entry[0] = '\0';
     c->negative = false;
-    c->acc.mant = 0;
-    c->acc.exp = 0;
+    decNumberZero(&c->acc);
     c->typed = false;
     c->op = 0;
     c->state = CALC_ENTRY;
@@ -317,43 +349,41 @@ char calc_pending_op(const calc_t *c)
 }
 
 // acc = acc op x, x the entry as typed or 0 when there is none ("12 + =" is 12). The one settlement the operators
-// and '=' share: on failure everything lands on the error page with the kind of the failure set (plan 4.4). A
-// division fails only on a zero denominator, everything else is out of range
+// and '=' share: on failure everything lands on the error page with the kind of the failure set. A division fails
+// on a zero denominator only, everything else on leaving the range. The operations write into acc in place (the
+// library allows res to be lhs and rhs)
 static calc_error_t calc_settle(calc_t *c)
 {
-    dec_t x = {0, 0};
+    decNumber x;
+    decContext set;
 
+    decNumberZero(&x);
     if (c->entry[0]) {
-        entry_to_dec(c, &x);
+        if (!entry_value(c, &x)) {
+            fail(c, CALC_ERR_INVALID);
+            return CALC_ERR_INVALID;
+        }
     }
 
-    dec_t r;
-    bool ok;
-    calc_error_t err;
-
+    context(&set);
     if (c->op == '+') {
-        ok = dec_add(&c->acc, &x, &r);
-        err = CALC_ERR_RANGE;
+        decNumberAdd(&c->acc, &c->acc, &x, &set);
     } else if (c->op == '-') {
-        ok = dec_sub(&c->acc, &x, &r);
-        err = CALC_ERR_RANGE;
+        decNumberSubtract(&c->acc, &c->acc, &x, &set);
     } else if (c->op == '*') {
-        ok = dec_mul(&c->acc, &x, &r);
-        err = CALC_ERR_RANGE;
+        decNumberMultiply(&c->acc, &c->acc, &x, &set);
     } else {
-        ok = dec_div(&c->acc, &x, &r);
-        err = CALC_ERR_ZERO;
+        decNumberDivide(&c->acc, &c->acc, &x, &set);
     }
 
-    c->entry[0] = '\0';
-    c->negative = false;
-    if (!ok) { // out of the 1e-99 .. 1e99 window, or the division by zero
-        c->op = 0;
-        c->state = CALC_ERROR;
-        c->err = err;
+    calc_error_t err = failure_kind(set.status);
+
+    if (err != CALC_ERR_NONE) {
+        fail(c, err);
         return err;
     }
-    c->acc = r;
+    c->entry[0] = '\0';
+    c->negative = false;
     c->typed = false; // what the operations leave is computed, not typed
     return CALC_ERR_NONE;
 }
@@ -364,17 +394,22 @@ bool calc_digit(calc_t *c, int d)
         return false;
     }
     if (c->state == CALC_ERROR || c->just_eq) {
-        calc_reset(c); // after '=' and on the error page a digit starts a new expression
+        calc_reset(c); // after a result and on the error page a digit starts a new expression
     }
 
     int len = (int)strlen(c->entry);
 
-    if (len >= ENTRY_MAX) {
-        return false; // the entry holds 11 characters
-    }
     if (len == 1 && c->entry[0] == '0') {
         c->entry[0] = (char)('0' + d); // "0" + 5 is "5", not "05"
         return true;
+    }
+    // The entry ends at CALC_ENTRY_MAX characters (what the screen shows of it), at the exponent of a function's
+    // result (a digit after "1e40" would go into the exponent, which nobody typing a number means), and at
+    // CALC_DIGITS digits that count (the zeros before the first other digit do not; zeros after 34 digits are
+    // allowed: they make the number ten times bigger each, which the arithmetic keeps exactly)
+    if (len >= CALC_ENTRY_MAX || strchr(c->entry, 'e') != NULL ||
+        (entry_significant(c->entry) >= CALC_DIGITS && d != 0)) {
+        return false;
     }
     c->entry[len] = (char)('0' + d);
     c->entry[len + 1] = '\0';
@@ -388,15 +423,15 @@ bool calc_dot(calc_t *c)
         return false;
     }
     if (c->just_eq && !c->entry[0]) {
-        calc_reset(c); // a dot after '=' starts a new number: 15 = . 5 is 0.5
+        calc_reset(c); // a dot after a result starts a new number: 15 = . 5 is 0.5
     }
-    if (strchr(c->entry, '.')) {
-        return false; // one dot per number
+    if (strchr(c->entry, '.') != NULL || strchr(c->entry, 'e') != NULL) {
+        return false; // one dot per number, and not into an exponent
     }
 
     int len = (int)strlen(c->entry);
 
-    if (len >= ENTRY_MAX) {
+    if (len >= CALC_ENTRY_MAX) {
         return false;
     }
     if (len == 0) {
@@ -419,9 +454,9 @@ bool calc_sign(calc_t *c)
     if (c->entry[0]) {
         c->negative = !c->negative; // the number being typed flips
     } else if (c->op == 0 && c->state == CALC_RESULT) {
-        c->acc.mant = -c->acc.mant; // nothing typed over a result: the result itself flips, and what is typed
-        c->state = CALC_ENTRY;      // next goes on as a negative number (plan 1.5)
-        c->negative = c->acc.mant < 0;
+        decNumberCopyNegate(&c->acc, &c->acc); // nothing typed over a result: the result itself flips, and what is
+        c->state = CALC_ENTRY;                 // typed next goes on as a negative number (plan 1.5)
+        c->negative = decNumberIsNegative(&c->acc);
         c->just_eq = false;
     } else {
         c->negative = !c->negative; // the sign of the number to come
@@ -440,13 +475,18 @@ bool calc_set_op(calc_t *c, char op)
                 return false;
             }
         } else {
-            dec_t x; // the number typed becomes the left operand: "12" then + shows "12 +" over a big 12
+            decNumber x; // the number typed becomes the left operand: "12" then + shows "12 +" over a big 12
 
-            entry_to_dec(c, &x);
-            c->acc = x;
+            if (!entry_value(c, &x)) {
+                fail(c, CALC_ERR_INVALID);
+                return false;
+            }
+            decNumberCopy(&c->acc, &x);
+            strcpy(c->typed_entry, c->entry); // as it was typed, for Back to put back
+            c->typed_negative = c->negative;
             c->entry[0] = '\0';
             c->negative = false;
-            c->typed = true; // Back unwinds it into the entry, digit by digit
+            c->typed = true;
         }
     }
     c->op = op;
@@ -498,22 +538,14 @@ bool calc_back(calc_t *c)
         if (c->typed) {
             // the accumulated value is what the user typed: back into the entry, and the backspace ladder
             // continues on it. A computed result stays as it is and ACs instead
-            char tmp[24];
-
-            dec_format(&c->acc, tmp);
-            if (strlen(tmp) <= 11) { // a committed entry formats back to at most its 11 characters
-                c->negative = (tmp[0] == '-');
-                strcpy(c->entry, c->negative ? tmp + 1 : tmp);
-                c->acc.mant = 0;
-                c->acc.exp = 0;
-                c->typed = false;
-            } else {
-                calc_reset(c); // cannot happen while typed means "was an entry"; stay safe if that changes
-            }
+            strcpy(c->entry, c->typed_entry);
+            c->negative = c->typed_negative;
+            decNumberZero(&c->acc);
+            c->typed = false;
         }
         return true;
     }
-    if (c->acc.mant != 0) {
+    if (!decNumberIsZero(&c->acc)) {
         calc_reset(c);  // nothing typed or pending and what shows is a computed result: AC clears it and
         return true;    // stays; only 0 backs out of the screen
     }
@@ -531,20 +563,90 @@ calc_back_kind_t calc_back_kind(const calc_t *c)
     if (c->op != 0) {
         return CALC_BACK_CANCEL;
     }
-    if (c->acc.mant != 0) {
+    if (!decNumberIsZero(&c->acc)) {
         return CALC_BACK_AC; // the accumulated value / the result: AC clears it, the screen stays
     }
     return CALC_BACK_EXIT;
 }
 
+// The square root, lg and 10 to the power of: on the entry when there is one (the result becomes the entry, so
+// "9 + 16 √ =" goes on with the 4), else on the result. Never with an operator waiting and nothing typed: the
+// operator keeps waiting for its operand (false, the error sound)
+bool calc_unary(calc_t *c, calc_unary_t op)
+{
+    if (c->state == CALC_ERROR) {
+        return false;
+    }
+
+    decNumber x;
+    bool from_entry = c->entry[0] != '\0';
+
+    if (from_entry) {
+        if (!entry_value(c, &x)) {
+            fail(c, CALC_ERR_INVALID);
+            return false;
+        }
+    } else {
+        if (c->op != 0) {
+            return false;
+        }
+        x = c->acc;
+    }
+    // lg of 0 has no value (the library's -Infinity would leak past the error handling, it does not set a status
+    // flag); the square root and 10^0 of 0 have: 0 and 1
+    if (op == CALC_UNARY_LOG10 && decNumberIsZero(&x)) {
+        fail(c, CALC_ERR_INVALID);
+        return false;
+    }
+    if (!from_entry && decNumberIsZero(&x)) {
+        decNumberZero(&c->acc);
+        c->state = CALC_RESULT;
+        c->just_eq = true;
+        return true;
+    }
+
+    decContext set;
+
+    context(&set);
+    if (op == CALC_UNARY_SQRT) {
+        decNumberSquareRoot(&c->acc, &x, &set);
+    } else if (op == CALC_UNARY_LOG10) {
+        decNumberLog10(&c->acc, &x, &set);
+    } else {
+        decNumber ten;
+
+        decNumberFromString(&ten, "10", &set);
+        decNumberPower(&c->acc, &ten, &x, &set);
+    }
+
+    calc_error_t err = failure_kind(set.status);
+
+    if (err != CALC_ERR_NONE) {
+        fail(c, err);
+        return false;
+    }
+    dec_fit(&c->acc, c->entry, CALC_ENTRY_MAX); // the result becomes the entry, sign and all: what follows works
+    c->negative = c->entry[0] == '-';           // on it, every digit is there, and Back deletes it like typing
+    if (c->negative) {
+        memmove(c->entry, c->entry + 1, strlen(c->entry));
+    }
+    c->op = 0;
+    c->state = CALC_ENTRY;
+    c->just_eq = true;
+    return true;
+}
+
 const char *calc_display(const calc_t *c, char *buf, size_t n)
 {
-    if (n < 24) {
-        return ""; // dec_format() writes up to 21 characters plus the end; the screen gives 24
+    if (n < CALC_DISPLAY_MAX + 1) {
+        return ""; // the entry takes up to CALC_DISPLAY_MAX characters and its end; the screen gives 40
     }
     if (c->state == CALC_ERROR) {
-        // the word for what failed: a division by zero, or everything out of range (the screen picks the size)
-        return text(c->err == CALC_ERR_ZERO ? TEXT_CALC_DIV_ZERO : TEXT_CALC_OVERFLOW);
+        // the word for what failed: a division by zero, an operation with no value, or everything out of range
+        // (the screen picks the size)
+        return text(c->err == CALC_ERR_ZERO   ? TEXT_CALC_DIV_ZERO
+                    : c->err == CALC_ERR_INVALID ? TEXT_CALC_INVALID
+                                                 : TEXT_CALC_OVERFLOW);
     }
     if (c->state == CALC_ENTRY && c->entry[0]) {
         char *o = buf;
@@ -552,45 +654,49 @@ const char *calc_display(const calc_t *c, char *buf, size_t n)
         if (c->negative) {
             *o++ = '-';
         }
-        for (const char *p = c->entry; *p; p++) {
+        for (const char *p = c->entry; *p != '\0'; p++) {
             *o++ = *p;
         }
         *o = '\0';
         return buf;
     }
-    dec_format_auto(&c->acc, buf);
+    dec_fit(&c->acc, buf, CALC_DISPLAY_MAX);
     return buf;
 }
 
 const char *calc_expression(const calc_t *c, char *buf, size_t n)
 {
-    if (c->op == 0) {
-        return ""; // nothing pending: the row stays empty
+    if (c->op == 0 || n < CALC_ROW_MAX + 1) {
+        return ""; // nothing pending, or no room: the row stays empty
     }
 
-    char acc[24];
+    char acc[CALC_DISPLAY_MAX + 1];
 
-    dec_format_auto(&c->acc, acc);
+    dec_fit(&c->acc, acc, 12); // the row is one small line: the value and the entry give each half of it
 
-    size_t need = strlen(acc) + 3 + (c->negative ? 1 : 0) + strlen(c->entry) + 1;
+    char entry[14];
+    int len = (int)strlen(c->entry);
+    const char *from = c->entry;
 
-    if (need > n) {
-        return ""; // never with the 48 the screen gives
+    if (c->negative || len > 12) {
+        entry[0] = '-';
     }
+    if (len > 12) { // what was typed last is what matters: the first characters go
+        from = c->entry + len - 12;
+        len = 12;
+    }
+    memcpy(entry + (c->negative ? 1 : 0), from, (size_t)len + 1);
 
     char *o = buf;
 
-    for (const char *p = acc; *p; p++) {
+    for (const char *p = acc; *p != '\0'; p++) {
         *o++ = *p;
     }
     *o++ = ' ';
     *o++ = c->op;
     if (c->negative || c->entry[0]) { // "12 +" while it waits, "12 + 3" (or "12 + -3") once digits come
         *o++ = ' ';
-        if (c->negative) {
-            *o++ = '-';
-        }
-        for (const char *p = c->entry; *p; p++) {
+        for (const char *p = entry; *p != '\0'; p++) {
             *o++ = *p;
         }
     }

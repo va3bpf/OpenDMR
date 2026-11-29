@@ -487,4 +487,5 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_CALCULATOR] = "Calculator",
     [TEXT_CALC_OVERFLOW] = "Overflow",
     [TEXT_CALC_DIV_ZERO] = "Divide by zero",
+    [TEXT_CALC_INVALID] = "Invalid",
 };

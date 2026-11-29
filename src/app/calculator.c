@@ -31,8 +31,10 @@
  * the arrows are + - x /, OK is =, Back takes one step back and says on the bottom bar what it does now (the same
  * judgement the action uses), long OK is AC and long Back leaves at once. Side keys and the knob do nothing here.
  *
- * The numbers and the rules are calculator_core.c (decimal fixed point); a false return from it is only the error
- * sound, the screen stays. Every visit starts from 0 (enter()).
+ * The numbers and the rules are calculator_core.c (IBM's decNumber, 34 digits); a false return from it is only the
+ * error sound, the screen stays. Every visit starts from 0 (enter()). The big line shows what fits: 42 px for up to
+ * nine plain digits (the font has no '-', the sign is a drawn bar), 32 px for one line, 22 px over up to three
+ * lines (the entry box holds 76 px, the digits have no descenders, the lines sit 25 px apart).
  */
 
 #include <string.h>
@@ -46,8 +48,12 @@
 #include "calculator.h"
 #include "calculator_core.h"
 
-#define BIG_WIDTH   208 // the most the big line may take: from x 12 to 220
-#define BIG_Y       88  // its top, in the 66 .. 142 entry box
+#define BIG_WIDTH   208 // the most the right aligned big line may take: from x 12 to 220
+#define BIG_WRAP_WIDTH (FB_WIDTH - 2 * WIDGET_MARGIN) // what a left aligned wrapped line may take: 216, 19 digits
+#define BIG_Y       88  // the one-line big text, in the 66 .. 142 entry box
+#define BIG_LINES_Y 65  // the first of the wrapped 22 px lines: the digits' ink starts at y + 5, 4 px under the
+                        // box's top edge, and with the lines 25 px apart their ink keeps 9 px between itself
+#define BIG_LINES_MAX 3 // the box holds three 22 px lines: every value the core gives fits
 #define EXPR_Y      36  // the small line over it, above the entry box
 
 static calc_t calc;
@@ -138,6 +144,52 @@ static const char *back_label(void)
     }
 }
 
+// The big line at 22 px over up to three lines, 25 px apart (the digits have no descenders, so the last one ends
+// above the box's bottom edge): whole UTF-8 characters only, as many as fit a line (BIG_WRAP_WIDTH, 19 digits),
+// the high digits on the first. draw_text() draws to the end of the string it is given, so every line is cut in
+// the caller's buffer with a NUL for the draw and put back after. Every value the core gives fits 19 digits a
+// line in three lines
+static void draw_big_wrapped(const char *s, uint16_t colour)
+{
+    const char *cut[BIG_LINES_MAX]; // where each line ends
+    int lines = 0;
+    const char *start = s;
+
+    while (lines < BIG_LINES_MAX && *start != '\0') { // lay the lines out first: their count decides the first y
+        const char *best = start;
+
+        for (const char *q = start; *q != '\0';) {
+            const char *next = q + 1 + (((*q) & 0xE0) == 0xC0 ? 1 : 0);
+            char keep = *next;
+
+            *(char *)next = '\0';
+            bool fits = font_text_width(&font_roboto22, start) <= BIG_WRAP_WIDTH;
+            *(char *)next = keep;
+            if (!fits) {
+                break;
+            }
+            best = next;
+            q = next;
+        }
+        cut[lines++] = best;
+        start = best;
+    }
+
+    int y0 = (lines == 1) ? BIG_Y : BIG_LINES_Y; // the wrapped lines all start here, 25 px apart; the digits have
+    // no descenders, so the last one's ink ends at BIG_LINES_Y + 25 x (lines - 1) + 21, inside the box (142)
+
+    start = s;
+    for (int line = 0; line < lines; line++) {
+        char keep = *cut[line];
+
+        *(char *)cut[line] = '\0';
+        draw_text(WIDGET_MARGIN + 4, (line == 0) ? y0 : BIG_LINES_Y + 25 * line, start, &font_roboto22,
+                  FONT_ALIGN_LEFT, colour); // the wrapped digits sit 4 px in from the margin, aligned with the
+        *(char *)cut[line] = keep;          // big line's ink above
+        start = cut[line];
+    }
+}
+
 // The operator cross under the entry box; the pending one is accent coloured and underlined, read from the state
 // (not kept separately: an error clears the operator and the highlight goes with it). The real multiplication and
 // division signs show, the fonts have them (Latin-1); only the minus is the ASCII hyphen (U+2212 is not)
@@ -164,7 +216,7 @@ static void draw_legend(void)
 
 static void draw(void)
 {
-    char buf[48]; // calc_expression() needs 48: the accumulated value up to 18 characters, then " + " and the entry
+    char buf[CALC_ROW_MAX + 2]; // calc_expression() gives up to CALC_ROW_MAX characters and its end
     status_bar_data_t bar = {0};
 
     bar.state = STATUS_BAR_IDLE;
@@ -175,11 +227,11 @@ static void draw(void)
     // of the core shown as the real × and ÷ (one byte goes two, and an expression holds one operator)
     const char *expr = calc_expression(&calc, buf, sizeof(buf));
 
-    if (expr[0]) {
-        char glyphs[56];
+    if (expr[0] != '\0') {
+        char glyphs[2 * CALC_ROW_MAX + 2];
         char *o = glyphs;
 
-        for (const char *p = expr; *p && o < glyphs + (int)sizeof(glyphs) - 3; p++) {
+        for (const char *p = expr; *p != '\0' && o < glyphs + (int)sizeof(glyphs) - 3; p++) {
             if (*p == '*') {
                 *o++ = 0xC3;
                 *o++ = 0x97; // ×
@@ -194,13 +246,14 @@ static void draw(void)
 
         int32_t w = font_text_width(&font_roboto17, glyphs);
 
-        while (w > FB_WIDTH - 2 * WIDGET_MARGIN && glyphs[0]) { // too wide: whole characters go from the left
-            int skip = 1 + ((glyphs[0] & 0xE0) == 0xC0 ? 1 : 0); // (draw_text only cuts the right side off); a
-                                                                 // 2 byte lead takes its continuation along
+        while (w > FB_WIDTH - 2 * WIDGET_MARGIN && glyphs[0] != '\0') { // too wide: whole characters go from the
+            int skip = 1 + ((glyphs[0] & 0xE0) == 0xC0 ? 1 : 0);        // left (draw_text only cuts the right
+                                                                         // side off); a 2 byte lead takes its
+                                                                         // continuation along
             memmove(glyphs, glyphs + skip, strlen(glyphs) - skip + 1);
             w = font_text_width(&font_roboto17, glyphs);
         }
-        if (glyphs[0]) {
+        if (glyphs[0] != '\0') {
             draw_text(FB_WIDTH - WIDGET_MARGIN, EXPR_Y, glyphs, &font_roboto17, FONT_ALIGN_RIGHT,
                       THEME_COLOUR_TEXT_LABEL);
         }
@@ -210,52 +263,45 @@ static void draw(void)
     draw_fill_rect(WIDGET_MARGIN, 66, FB_WIDTH - 2 * WIDGET_MARGIN, 1, THEME_COLOUR_LINE);
     draw_fill_rect(WIDGET_MARGIN, 142, FB_WIDTH - 2 * WIDGET_MARGIN, 1, THEME_COLOUR_LINE);
 
-    // the big line, right aligned at 220: 42 px, then 32 px, then 22 px until it fits (the plan's 1.3), never
-    // draw_text_fitted() (it would cut the high digits off). The 42 px font has no '-': while it stays, the
-    // digits are measured and drawn alone and the sign is a drawn bar to their left. The error words come from
-    // calc_display() (they say what failed) and only ever need 32 px or, for the long ones, 22 px
+    // the big line, right aligned at 220: 42 px for plain numbers of up to nine digits (the 42 px font has no
+    // '-': while it stays, the digits are measured and drawn alone and the sign is a drawn bar to their left),
+    // 32 px for anything that fits one line, else 22 px over up to three lines — never draw_text_fitted(), it
+    // would cut the high digits off. The error words come from calc_display() (they say what failed)
     bool error = calc_is_error(&calc);
-    char disp[24];
+    char disp[CALC_DISPLAY_MAX + 4]; // calc_display() gives up to CALC_DISPLAY_MAX characters and its end
     const char *s = calc_display(&calc, disp, sizeof(disp));
-    const font_t *f;
-    const char *ink = s;
-    bool sign_bar = false;
 
     if (error) {
-        f = &font_roboto32_bold;
-        if (font_text_width(f, ink) > BIG_WIDTH) {
+        const font_t *f = &font_roboto32_bold;
+
+        if (font_text_width(f, s) > BIG_WIDTH) {
             f = &font_roboto22;
         }
+        draw_text(220, BIG_Y, s, f, FONT_ALIGN_RIGHT, THEME_COLOUR_WARNING);
     } else {
-        f = &font_roboto42_bold;
-        if (s[0] == '-') {
-            ink = s + 1;
-            sign_bar = true;
-        }
-        bool numeric = true; // the 42 px font has the digits and the dot only: a scientific form (the 'e', the
-        for (const char *p = ink; *p; p++) { // '-') or anything else with letters goes to the 32 px one
+        bool sign_bar = s[0] == '-'; // the 42 px font has no '-': the digits are drawn alone, the sign is a bar
+        const char *ink = sign_bar ? s + 1 : s;
+        bool plain = true; // the 42 px font has the digits and the dot only: a scientific form (the 'e') goes
+        for (const char *p = ink; *p != '\0'; p++) { // to the 32 px one
             if ((*p < '0' || *p > '9') && *p != '.') {
-                numeric = false;
+                plain = false;
                 break;
             }
         }
-        int32_t limit = sign_bar ? (BIG_WIDTH - 22) : BIG_WIDTH; // room for the bar and its gap on the left
-        if (!numeric || font_text_width(f, ink) > limit) {
-            f = &font_roboto32_bold;
-            ink = s;
-            sign_bar = false;
-        }
-        if (font_text_width(f, ink) > BIG_WIDTH) {
-            f = &font_roboto22;
-        }
-        // the core keeps every result at 18 characters, so 22 px always fits
-    }
+        int32_t limit = sign_bar ? BIG_WIDTH - 22 : BIG_WIDTH; // the bar and its gap take room on the left
 
-    draw_text(220, BIG_Y, ink, f, FONT_ALIGN_RIGHT, error ? THEME_COLOUR_WARNING : THEME_COLOUR_TEXT);
-    if (sign_bar) {
-        int32_t w = font_text_width(&font_roboto42_bold, ink);
+        if (plain && font_text_width(&font_roboto42_bold, ink) <= limit) {
+            draw_text(220, BIG_Y, ink, &font_roboto42_bold, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT);
+            if (sign_bar) {
+                int32_t w = font_text_width(&font_roboto42_bold, ink);
 
-        draw_fill_rect(220 - w - 20, BIG_Y + font_roboto42_bold.ascent - 15, 14, 3, THEME_COLOUR_TEXT);
+                draw_fill_rect(220 - w - 20, BIG_Y + font_roboto42_bold.ascent - 15, 14, 3, THEME_COLOUR_TEXT);
+            }
+        } else if (font_text_width(&font_roboto32_bold, s) <= BIG_WIDTH) { // any signed, dotted or scientific
+            draw_text(220, BIG_Y, s, &font_roboto32_bold, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT); // one-liner
+        } else {
+            draw_big_wrapped(s, THEME_COLOUR_TEXT); // 22 px over up to three lines
+        }
     }
 
     draw_legend();
