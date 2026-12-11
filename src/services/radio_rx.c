@@ -71,7 +71,9 @@
 #define SQUELCH_STEEP_TO   13 // 60 %: 3 a step up to it (noise 34), then SQUELCH_TIGHTEST
 #define SQUELCH_TIGHTEST   32 // a strong signal's speech reads up to it: tighter, the speaker breaks up
 #define SQUELCH_HYSTERESIS 3
-#define SQUELCH_OPEN_READS  2  // readings under the level in a row that open it: not one dip of the noise (#473)
+#define SQUELCH_OPEN_READS  2  // readings under the level in a row that open it: not one dip of the noise (#473); one
+                               // while scanning: a step (30 ms by default) has time for one reading after the settle
+                               // only, the scan went past every signal (#515)
 #define SQUELCH_CLOSE_READS 2  // over the level and the hysteresis in a row that close it: not a loud word
 #define SQUELCH_FAST_CLOSE  15 // this far over them: closed at once (the carrier gone), no tail
 #define SQUELCH_OPEN       256 // over any noise reading: always open
@@ -311,6 +313,8 @@ static uint32_t gate_runs;  // aprs_radio_flag_runs() at the check's start
 static uint32_t gate_loud;  // aprs_radio_loud_halves() at the check's start
 static TickType_t gate_heard_at; // PACKET: the signal last there
 static bool gate_audio;     // CHECK: a loud half came (the amplifier may be on)
+static uint8_t gate_reads;  // readings under aprs_gate_level in a row: a signal from SQUELCH_OPEN_READS, as the squelch
+                            // has it (one dip of the noise started a check: the speaker cut twice in an open squelch, #394)
 
 static void gate_switch(bool low)
 {
@@ -359,7 +363,10 @@ static void aprs_gate(uint8_t noise)
 {
     TickType_t now = xTaskGetTickCount();
     bool broadcast = rs.broadcast_needs_amp;
-    bool heard = !broadcast && (noise < aprs_gate_level) && ((int32_t)(now - settled_at) >= 0);
+    bool under = !broadcast && (noise < aprs_gate_level) && ((int32_t)(now - settled_at) >= 0);
+
+    gate_reads = under ? (uint8_t)((gate_reads < SQUELCH_OPEN_READS) ? (gate_reads + 1) : gate_reads) : 0;
+    bool heard = (gate_reads >= SQUELCH_OPEN_READS);
     bool gone = broadcast || (noise > (aprs_gate_level + SQUELCH_HYSTERESIS));
     bool stopped = (now - gate_at) >= pdMS_TO_TICKS(APRS_GATE_AMP_STOP_MS);
 
@@ -535,10 +542,11 @@ void rx_settle(uint32_t ms)
     settled_at = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
 }
 
-// Receive on the channel: radioSetRx(), radioSetFrequency(), radioSetIF()
+// Receive on the channel: radioSetRx(), radioSetFrequency(), radioSetIF(). NXDN96 through the 25 kHz IF bandwidth
+// (trx.c bandwidth(); it never transmits)
 void receive_on(void)
 {
-    bool wide = is_wide();
+    bool wide = is_wide() || codeplug_channel_nxdn96(&rs.channel);
 
     modem_pa_drive(0);
     gpio_output(PIN_PA_VHF, false);
@@ -750,7 +758,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         }
         // NXDN: the DMR engine stands aside too; the modem records the discriminator (FM) for the NXDN receiver
         if (rs.channel.mode == CODEPLUG_MODE_NXDN) {
-            nxdn_radio_start();
+            nxdn_radio_start(codeplug_channel_nxdn96(&rs.channel));
             rs.nxdn_running = true;
         }
         // M17: the discriminator recorded and demodulated in software, as NXDN (m17_radio.c)
@@ -1063,7 +1071,7 @@ void squelch_check(void)
         close_reads = (noise > (level + SQUELCH_HYSTERESIS))
                           ? (uint8_t)((close_reads < SQUELCH_CLOSE_READS) ? (close_reads + 1) : close_reads)
                           : 0;
-        open = (open_reads >= SQUELCH_OPEN_READS) || (level == SQUELCH_OPEN);
+        open = (open_reads >= (rs.is_scanning ? 1 : SQUELCH_OPEN_READS)) || (level == SQUELCH_OPEN);
         close = (close_reads >= SQUELCH_CLOSE_READS) || (noise > (level + SQUELCH_HYSTERESIS + SQUELCH_FAST_CLOSE));
     } else {
         // 3 dB under the opening level, and for the hold time in a row: a moment under it (a dip of the modulation, a
