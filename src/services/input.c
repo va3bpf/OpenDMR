@@ -53,6 +53,13 @@
 #include "aprs.h"
 #include "aprs_heard.h"
 #include "sms.h"
+#include "leds.h"
+#include "gps.h"
+#include "fm_broadcast.h"
+#include "backlight.h"
+#include "panel.h"
+#include "hal.h"
+#include "flash.h"
 #include "input.h"
 
 #define INPUT_PERIOD_MS     10
@@ -170,6 +177,23 @@ static void scan(uint32_t *last, uint32_t now)
     *last = keys;
 }
 
+// Auto Power Off with the knob on: power_off() can't cut the power, so all else goes off here, and the radio stays
+// dark until the knob is turned off. No waits but for the LCD bus (a wait lets the UI task set its channel again);
+// the spin keeps the UI and GPS tasks stopped. The flash isn't held: the cable task keeps answering
+static void auto_power_off(void)
+{
+    radio_power_off();
+    fm_broadcast_power_down();
+    gps_set_enabled(false);
+    leds_green(false);
+    leds_red(false);
+    backlight_set_percent(0); // the keys' too; at a level between 0 and 100 % the LCD's pin is PWM0's
+    panel_sleep();
+    systime_watchdog_stop();
+    while (!power_off_pending()) {
+    }
+}
+
 static void input_task(void *arg)
 {
     uint32_t last_keys = 0;
@@ -196,6 +220,15 @@ static void input_task(void *arg)
             // Last, after the flash waits (the UI task may key it then): with the knob on the power stays on and the
             // UI task never runs again to end a transmission. The radio task (above this one) ends it
             radio_transmit(false);
+            if (power_knob_on()) {
+                if (!auto_off) {
+                    // The knob turned off and on again during the saves. The reset waits about 1 s: a write begun
+                    // in it would be cut, so the flash is taken first
+                    flash_hold();
+                    watchdog_reset();
+                }
+                auto_power_off();
+            }
             power_off();
         }
 

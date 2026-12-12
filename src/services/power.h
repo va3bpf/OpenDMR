@@ -36,7 +36,6 @@
 // switches off itself, so it works even if the tasks are stalled; once the saves begin, after POWER_OFF_SAVE_MS.
 void power_check_1ms(void);
 bool power_off_pending(void);
-void power_off_request(void); // the cable's "power off": the input task saves and switches off as for the knob
 void power_off_begin(void);
 void power_off(void); // cuts the power once the flash is free: doesn't return
 
@@ -44,5 +43,7 @@ void power_off(void); // cuts the power once the flash is free: doesn't return
 #define POWER_OFF_SAVERS 8
 void power_off_save_register(void (*save)(void));
 void power_off_save_all(void);
+
+bool power_knob_on(void); // the knob on: power_off() can't cut the power (Auto Power Off)
 
 #endif
