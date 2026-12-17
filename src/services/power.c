@@ -43,7 +43,6 @@
 #define POWER_OFF_SAVE_MS     4000 // the saves begun: a write is not cut; below the watchdog's stall (systime.c)
 
 static volatile bool pending = false;
-static volatile bool requested = false; // not cleared by the knob's check: it stays on
 static volatile bool saving = false;
 static void (*savers[POWER_OFF_SAVERS])(void);
 
@@ -64,14 +63,15 @@ void power_off_save_all(void)
     }
 }
 
-bool power_off_pending(void)
+// PWR_SWCHECK low: power_off() can't cut the power
+bool power_knob_on(void)
 {
-    return pending || requested;
+    return (GPIO_EXT(PIN_PWR_SWCHECK) & GPIO_BIT(PIN_PWR_SWCHECK)) == 0;
 }
 
-void power_off_request(void)
+bool power_off_pending(void)
 {
-    requested = true;
+    return pending;
 }
 
 void power_off_begin(void)
