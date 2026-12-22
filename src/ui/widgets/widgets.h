@@ -89,8 +89,9 @@ void card_draw_faded(int32_t y0, int32_t y1, int32_t radius, bool has_edge, uint
 uint16_t card_edge_dimmed(uint16_t edge);
 
 // A banner above the bottom bar (ui_notify_banner()): a white card, a blue badge with a map pin, title bold on the
-// left, right in blue on the right (whole), line dim under them; each cut to its room
-void card_banner_draw(const char *title, const char *right, const char *line);
+// left, right in blue on the right (whole), line dim under them; each cut to its room. menu: the menu key's mark at
+// the line's right end (the key does something on it)
+void card_banner_draw(const char *title, const char *right, const char *line, bool menu);
 
 // A card y .. y + h - 1 with a compass on the left, its arrow to bearing (degrees, 0 north), distance large on the
 // right and direction under it (an APRS station: aprs_station.c)
@@ -200,11 +201,19 @@ typedef enum {
     BARS_KEY_ARROWS = 0, // the four arrows' mark
     BARS_KEY_KNOB,       // the knob's mark
     BARS_KEY_MENU,       // the menu key (left)
-    BARS_KEY_BACK        // the back key (right)
+    BARS_KEY_BACK,       // the back key (right)
+    BARS_KEY_ARROWS_KNOB, // the arrows' mark and the knob's: the arrows lit and the knob do the same thing
+    BARS_KEY_PTT          // the PTT, by name (the SSTV page: it sends the image)
 } bars_key_t;
+// The arrows lit in the arrows' mark (bars_hint_t.arrows): the others dim; none given: all lit
+#define BARS_ARROW_UP    0x01
+#define BARS_ARROW_DOWN  0x02
+#define BARS_ARROW_LEFT  0x04
+#define BARS_ARROW_RIGHT 0x08
 typedef struct {
     bars_key_t key;
     const char *action;
+    uint8_t arrows; // BARS_KEY_ARROWS / _KNOB: BARS_ARROW_x of the arrows that do it; 0: all
 } bars_hint_t;
 void bars_draw_hints(const bars_hint_t *left, const bars_hint_t *middle, const bars_hint_t *right);
 // Or a message across it, centred, in colour (the CPS: keep the cable in)
@@ -218,7 +227,7 @@ typedef struct {
     const char *name;
     uint8_t removed; // CHANNEL_PANEL_x rows left out (an option hides them): their room goes to the name
     const char *frequency;    // receive, e.g. "438.50000" ("MHz" and the RX label drawn after)
-    const char *tx_frequency; // transmit, e.g. "433.50000", or "--" (receive only); NULL: no line
+    const char *tx_frequency; // transmit, e.g. "433.50000"; NULL: no line, its room to the others (receive only, #648)
     const scan_card_t *scan;  // the scan's card in the transmit frequency's place; NULL: none
     icons_id_t line_icon;  // ICONS_COUNT: none (no line either, unless line_right)
     const char *line_text;

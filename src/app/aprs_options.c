@@ -36,6 +36,7 @@
 
 #include <stdio.h>
 #include "util.h"
+#include "qr_screen.h"
 #include "settings.h"
 #include "text.h"
 #include "options.h"
@@ -437,6 +438,60 @@ static const ui_custom_t send_now = {
     .select = send_now_select,
 };
 
+/* QR map: the map whose link a position's QR code (APRS station, GPS) shows first. Our own flash block */
+static void qr_map_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(qr_screen_map_name(extra_options_qr_map())));
+}
+
+static void qr_map_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_options_set_qr_map((uint8_t)CLAMP((int)extra_options_qr_map() + direction, 0, (int)QR_MAPS - 1));
+}
+
+static const ui_custom_t qr_map = {
+    .format = qr_map_format,
+    .change = qr_map_change,
+};
+
+/* Station popup: an APRS station heard shown on a banner (any key closes it, the menu key opens its page) or its
+   page at once over the home screens (#472). Repeated beacons: a station shown again only after 10 minutes, or each
+   beacon heard. Our own flash block */
+static void popup_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_APRS_POPUP_PAGE) ? TEXT_APRS_POPUP_PAGE
+                                                                                   : TEXT_APRS_POPUP_BANNER));
+}
+
+static void popup_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_APRS_POPUP_PAGE, direction > 0);
+}
+
+static const ui_custom_t popup = {
+    .format = popup_format,
+    .change = popup_change,
+};
+
+static void repeats_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_APRS_EVERY_BEACON) ? TEXT_APRS_REPEATS_ALL
+                                                                                     : TEXT_APRS_REPEATS_10_MIN));
+}
+
+static void repeats_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_APRS_EVERY_BEACON, direction > 0);
+}
+
+static const ui_custom_t repeats = {
+    .format = repeats_format,
+    .change = repeats_change,
+};
+
 static const ui_item_t aprs_options_items[] = {
     {TEXT_MODE, ICONS_COUNT, UI_ITEM_CUSTOM, &mode, NULL},
     {TEXT_LOCATION, ICONS_COUNT, UI_ITEM_CUSTOM, &location, NULL},
@@ -453,6 +508,9 @@ static const ui_item_t aprs_options_items[] = {
     {TEXT_APRS_TURN_ANGLE, ICONS_COUNT, UI_ITEM_CUSTOM, &turn_angle, NULL},
     {TEXT_APRS_TURN_SLOPE, ICONS_COUNT, UI_ITEM_CUSTOM, &turn_slope, NULL},
     {TEXT_APRS_TURN_TIME, ICONS_COUNT, UI_ITEM_CUSTOM, &turn_time, NULL},
+    {TEXT_APRS_POPUP, ICONS_COUNT, UI_ITEM_CUSTOM, &popup, NULL},
+    {TEXT_APRS_REPEATS, ICONS_COUNT, UI_ITEM_CUSTOM, &repeats, NULL},
+    {TEXT_QR_MAP, ICONS_COUNT, UI_ITEM_CUSTOM, &qr_map, NULL},
     {TEXT_APRS_SEND_NOW, ICONS_COUNT, UI_ITEM_CUSTOM, &send_now, NULL},
 };
 

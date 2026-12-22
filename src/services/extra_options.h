@@ -57,10 +57,25 @@
                                                     // sweeps on, the cursor picks one)
 #define EXTRA_OPTION_APRS_SOUND_OFF      (1UL << 14) // the speaker silent on the channels that receive APRS, the packets
                                                     // still decoded (#542; radio_rx.c; off: they play as FM)
+#define EXTRA_OPTION_APRS_POPUP_PAGE     (1UL << 15) // an APRS station heard opens its page over the home screens
+                                                    // (#472; aprs_station.c; off: the banner)
+#define EXTRA_OPTION_APRS_EVERY_BEACON   (1UL << 27) // each beacon heard shown (#472; off: a station again only
+                                                    // after APRS_HEARD_QUIET_MS)
+#define EXTRA_OPTION_SSTV_BEEP_OFF       (1UL << 28) // no beep when an SSTV image is in (#662; off: the message beep)
 
 // Bits 16 - 23: the scan's signal threshold (scan.c), minus dBm; 0: none (the block has no byte left for it)
 #define EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT 16
 #define EXTRA_OPTIONS_SCAN_THRESHOLD_MASK  (0xFFUL << EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT)
+
+// Bits 24 - 26: the map of the position QR codes (qr_screen.c), QR_MAP_x; another value: QR_MAP_GEO
+#define EXTRA_OPTIONS_QR_MAP_SHIFT 24
+#define EXTRA_OPTIONS_QR_MAP_MASK  (0x7UL << EXTRA_OPTIONS_QR_MAP_SHIFT)
+#define QR_MAP_GEO    0u // geo: (Android: any map app, offline too)
+#define QR_MAP_APPLE  1u // Apple Maps (iPhone)
+#define QR_MAP_GOOGLE 2u // Google Maps
+#define QR_MAP_AMAP   3u // Amap (China; it converts the WGS-84 position itself)
+#define QR_MAP_OSM    4u // OpenStreetMap
+#define QR_MAPS       5u
 
 #define EXTRA_OPTIONS_SAT_ELEVATION_MAX 89 // 90 degrees is the highest possible pass
 
@@ -96,6 +111,8 @@ bool extra_option(uint32_t bit);
 void extra_option_set(uint32_t bit, bool on); // saved at once
 int extra_options_scan_threshold(void);            // dBm; 0: none
 void extra_options_set_scan_threshold(int dbm);     // saved at once when it differs
+uint8_t extra_options_qr_map(void);                 // QR_MAP_x
+void extra_options_set_qr_map(uint8_t map);         // saved at once when it differs
 uint8_t extra_options_theme(void);          // the theme chosen (display.c); 0xFF: none yet
 void extra_options_set_theme(uint8_t theme); // saved at once
 uint8_t extra_options_sms_format(void);                    // DMR text messages sent: dmr_sms.h DMR_SMS_xxx
