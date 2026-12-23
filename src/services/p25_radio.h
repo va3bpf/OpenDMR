@@ -82,6 +82,18 @@ void p25_radio_drop_group(uint16_t tg);
 // the channel changes; the held talk group, 0 when none (or no trunk following)
 void p25_radio_hold(uint16_t tg);
 uint16_t p25_radio_held_group(void);
+// Multisite following (codeplug_channel_p25_multisite): the neighbour sites heard on the current control channel.
+typedef struct {
+    uint8_t rfss;
+    uint8_t site;
+    uint32_t rx_frequency; // 10 Hz; 0: the downlink isn't known yet (no band plan entry)
+} p25_site_view_t;
+
+int p25_radio_sites_count(void);                      // how many (0 if Multisite Off)
+bool p25_radio_site_get(int index, p25_site_view_t *out); // false: no such index
+// Retune to a neighbour site's downlink; false: no frequency for it, refused, or Multisite Off.
+// On success the radio stays on the new control channel and follows its grants.
+bool p25_radio_site_select(int index);
 extern volatile uint32_t p25_tx_source; // 0 the mic, 1 test frames (p25_phy_tx_frame())
 extern volatile uint32_t p25_tx_stats[4]; // calls, LDUs, encoder frames, mic buffers
 

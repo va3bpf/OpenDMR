@@ -99,6 +99,25 @@ static p25_band_plan band_plan OVERLAY_BSS;
 static uint8_t tap_dibits[144];
 static int tap_n;
 
+/* Multisite following (codeplug_channel_p25_multisite()): the sites heard on the current control channel, in RAM
+   only. Cleared when the channel changes (p25_radio_start()); kept across the CC <-> VC retunes (a grant, a call
+   end) so the list can be opened again. The neighbour site's downlink frequency is worked out from the band plan
+   (site_resolve_frequencies()) once its channel identifier and IDEN_UP are known. */
+#define P25_SITES_MAX 16
+typedef struct {
+    uint8_t rfss;
+    uint8_t site;
+    uint8_t channel_id;
+    uint16_t channel_number;
+    uint32_t rx_frequency; // 10 Hz units; 0: not resolved yet
+} p25_site_t;
+static p25_site_t sites[P25_SITES_MAX]; // not in the overlay: the receiver's BSS is shared with the codecs
+static int sites_count;
+static bool multisite_enabled;
+static uint8_t current_rfss, current_site;
+static uint16_t current_syid;
+static uint32_t current_wacn;
+
 static p25_call_t call;
 static uint32_t control_frequency;
 static volatile bool retune_reset;
@@ -423,6 +442,59 @@ static bool follow_grant(const p25_group_grant *grant)
     return true;
 }
 
+/* ---- multisite sites (RAM only, codeplug_channel_p25_multisite()) ---- */
+
+static void sites_reset(void)
+{
+    memset(sites, 0, sizeof(sites));
+    sites_count = 0;
+    current_rfss = 0;
+    current_site = 0;
+    current_syid = 0;
+    current_wacn = 0;
+}
+
+// The downlink frequency (10 Hz) of a site's channel identifier; 0 while its band plan entry isn't known.
+static uint32_t site_frequency(uint8_t channel_id, uint16_t channel_number)
+{
+    uint64_t hz;
+    if (!p25_band_plan_frequency(&band_plan, channel_id, channel_number, &hz) || (hz / 10 > UINT32_MAX)) {
+        return 0;
+    }
+    return (uint32_t)(hz / 10);
+}
+
+// Add or update an adjacent site heard on the current control channel; the same RFSS/Site is updated, not duplicated.
+static void site_add(uint8_t rfss, uint8_t site, uint8_t channel_id, uint16_t channel_number)
+{
+    for (int i = 0; i < sites_count; i++) {
+        if ((sites[i].rfss == rfss) && (sites[i].site == site)) {
+            sites[i].channel_id = channel_id;
+            sites[i].channel_number = channel_number;
+            sites[i].rx_frequency = site_frequency(channel_id, channel_number);
+            return;
+        }
+    }
+    if (sites_count < P25_SITES_MAX) {
+        p25_site_t *s = &sites[sites_count++];
+        s->rfss = rfss;
+        s->site = site;
+        s->channel_id = channel_id;
+        s->channel_number = channel_number;
+        s->rx_frequency = site_frequency(channel_id, channel_number);
+    }
+}
+
+// Re-resolve any site frequency still unknown, after a band plan entry came in.
+static void sites_resolve_frequencies(void)
+{
+    for (int i = 0; i < sites_count; i++) {
+        if (sites[i].rx_frequency == 0) {
+            sites[i].rx_frequency = site_frequency(sites[i].channel_id, sites[i].channel_number);
+        }
+    }
+}
+
 static void tsdu(const p25_frame *frame)
 {
     // While following a call the control channel isn't heard: its grants after it
@@ -433,6 +505,28 @@ static void tsdu(const p25_frame *frame)
     tsdu_heard = true;
     for (int i = 0; i < frame->ntsbk; i++) {
         p25_band_plan_update(&band_plan, &frame->tsbk[i]);
+    }
+    if (multisite_enabled) {
+        p25_site_status_t site_status;
+        for (int i = 0; i < frame->ntsbk; i++) {
+            switch (p25_site_status(&frame->tsbk[i], &site_status)) {
+            case 0x3A: // RFSS_STS_BCAST: the current site and its control channel
+                current_syid = site_status.system_id;
+                current_rfss = site_status.rfss;
+                current_site = site_status.site;
+                break;
+            case 0x3B: // NET_STS_BCAST: the system id
+                current_wacn = site_status.wacn;
+                current_syid = site_status.system_id;
+                break;
+            case 0x3C: // ADJ_STS_BCAST: a neighbour site and its downlink channel
+                site_add(site_status.rfss, site_status.site, site_status.channel_id, site_status.channel_number);
+                break;
+            default:
+                break;
+            }
+        }
+        sites_resolve_frequencies();
     }
     p25_group_grant grants[2];
     for (int i = 0; i < frame->ntsbk; i++) {
@@ -813,6 +907,9 @@ void p25_radio_start(void)
     if (trunk_follow_enabled) {
         load_rx_group();
     }
+    codeplug_channel_t channel;
+    multisite_enabled = trunk_follow_enabled && radio_get_channel(&channel) && codeplug_channel_p25_multisite(&channel);
+    sites_reset(); // another control channel: its sites start over
     following_call = false;
     hanging = false;
     drop_group = 0;
@@ -849,6 +946,40 @@ void p25_radio_hold(uint16_t tg)
 uint16_t p25_radio_held_group(void)
 {
     return trunk_follow_enabled ? hold_group : 0;
+}
+
+int p25_radio_sites_count(void)
+{
+    return multisite_enabled ? sites_count : 0;
+}
+
+bool p25_radio_site_get(int index, p25_site_view_t *out)
+{
+    if (!multisite_enabled || (index < 0) || (index >= sites_count) || (out == NULL)) {
+        return false;
+    }
+    out->rfss = sites[index].rfss;
+    out->site = sites[index].site;
+    out->rx_frequency = sites[index].rx_frequency;
+    return true;
+}
+
+bool p25_radio_site_select(int index)
+{
+    if (!multisite_enabled || (index < 0) || (index >= sites_count) || (sites[index].rx_frequency == 0)) {
+        return false;
+    }
+    if (following_call && call.active) {
+        call_end(false);
+    }
+    uint32_t frequency = sites[index].rx_frequency;
+    if (!codeplug_frequency_is_valid(frequency) || !radio_p25_follow_frequency(frequency)) {
+        return false;
+    }
+    // the new site's CC from now on (call_end() / hanging returns here)
+    control_frequency = frequency;
+    heard_nac = 0; // the old site's NAC no longer shown
+    return true;
 }
 
 void p25_radio_stop(void)

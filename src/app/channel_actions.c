@@ -53,6 +53,7 @@
 #include "dual_watch.h"
 #include "ident_screen.h"
 #include "tetra_screen.h"
+#include "p25_sites.h"
 
 // Bits of settings.bitfield_options (the main firmware's BIT_x)
 #define BIT_DUAL_WATCH    (1UL << 10) // BIT_DUAL_WATCH
@@ -87,6 +88,7 @@ enum {
     A_VFO_TO_NEW,
     A_ADD_TO_ZONE, // append this channel to a zone (channels, not a VFO)
     A_DETAILS,     // the channel details screen: every item of the channel or VFO
+    A_P25_SITES,   // the P25 multisite neighbour-site list (p25_sites.c)
     A_IDENTIFY,    // the VFO's digital mode identified (ident_screen.c, #573)
     A_TETRA,       // the TETRA cell on the VFO's frequency (tetra_screen.c, #669)
     A_END
@@ -96,7 +98,8 @@ enum {
 // places on both, then the channel's or the VFO's own settings, then the actions
 static const uint8_t channel_items[] = {A_DUAL_WATCH,   A_FILTER,       A_DMR_FILTER,     A_CC_SCAN,
                                         A_TS_FILTER,    A_LOCKOUT,      A_TALKAROUND,     A_DISTANCE_SORT,
-                                        A_ADD_TO_ZONE,  A_CHANNEL_TO_VFO, A_VFO_TO_CHANNEL, A_DETAILS};
+                                        A_ADD_TO_ZONE,  A_CHANNEL_TO_VFO, A_VFO_TO_CHANNEL, A_P25_SITES,
+                                        A_DETAILS};
 static const uint8_t vfo_items[] = {A_DUAL_WATCH, A_FILTER,    A_DMR_FILTER, A_CC_SCAN,   A_TS_FILTER,
                                     A_LOCKOUT,    A_VFO_AB,    A_TONE_SCAN,  A_SCAN_LOW,  A_SCAN_HIGH,
                                     A_SWAP,       A_RX_TO_TX,  A_TX_TO_RX,   A_IDENTIFY,  A_TETRA,
@@ -146,6 +149,11 @@ static bool tone_scan_possible(void)
 static bool talkaround_possible(void)
 {
     return load_channel() && (channel.tx_freq != channel.rx_freq);
+}
+
+static bool multisite_possible(void)
+{
+    return load_channel() && codeplug_channel_p25_multisite(&channel);
 }
 
 static uint8_t dmr_filter(void)
@@ -337,6 +345,9 @@ bool channel_actions_run(int item, bool confirmed)
         case A_DETAILS:
             ui_push(&channel_details_screen, NULL);
             return true;
+        case A_P25_SITES:
+            ui_push(&pick_list_screen, (void *)&p25_sites_list);
+            return true;
         case A_TONE_SCAN:
             if (!tone_scan_possible()) {
                 return true;
@@ -403,6 +414,7 @@ void channel_actions_format(int item, char *label, size_t label_size, char *valu
         {A_SCAN_HIGH, TEXT_SCAN_HIGH},         {A_CHANNEL_TO_VFO, TEXT_CHANNELTOVFO},
         {A_VFO_TO_CHANNEL, TEXT_VFOTOCHANNEL}, {A_VFO_TO_NEW, TEXT_VFOTONEWCHANNEL},
         {A_ADD_TO_ZONE, TEXT_TILE_ADD_TO_ZONE},     {A_DETAILS, TEXT_TILE_DETAILS},
+        {A_P25_SITES, TEXT_P25_SITES},
         {A_IDENTIFY, TEXT_IDENTIFY},
     };
     const char *shown = "";
@@ -492,7 +504,8 @@ int channel_actions_items(uint8_t *items, int max)
     for (size_t i = 0; (i < size) && (count < max); i++) {
         bool of_use = ((list[i] != A_TALKAROUND) || talkaround_possible()) &&
                       ((list[i] != A_DISTANCE_SORT) || !in_all_channels()) &&
-                      ((list[i] != A_TONE_SCAN) || tone_scan_possible());
+                      ((list[i] != A_TONE_SCAN) || tone_scan_possible()) &&
+                      ((list[i] != A_P25_SITES) || multisite_possible());
 
         if (of_use) {
             items[count++] = list[i];
