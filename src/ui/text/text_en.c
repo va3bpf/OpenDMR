@@ -534,6 +534,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_HIDE_FREQUENCY] = "Hide freq",
     [TEXT_ADD_TO_ZONE] = "Add to zone",
     [TEXT_P25_TRUNK_FOLLOW] = "Trunking",
+    [TEXT_P25_MULTISITE] = "Multisite",
     [TEXT_KEY_MONITOR] = "Monitor",
     [TEXT_MONITOR_ANALOG_ONLY] = "FM, AM, SSB only",
     [TEXT_KEY_MONITOR_HOLD] = "Monitor (hold)",
