@@ -107,6 +107,12 @@ typedef struct {
 } p25_site_status_view_t;
 void p25_radio_site_status(p25_site_status_view_t *out);
 bool p25_radio_multisite_active(void); // true while multisite_enabled (the channel and the trunk following are on)
+// Diagnostic counters for the P25 Sites screen: PDU data units received, of them the decodable RFSS/NET/ADJ_STS_BCAST blocks.
+void p25_radio_site_diag(uint32_t *pdus, uint32_t *blocks);
+// The last PDU's blocks for the diagnostic screen: up to 3 pairs (opcode, byte 0, byte 1, ok) — returns the count.
+int p25_radio_site_last_pdu(uint8_t opcodes[3], uint8_t bytes0[3], uint8_t bytes1[3], uint8_t ok[3]);
+// The last PDU's raw 12-byte blocks (0 = header, 1 = first data block) — returns how many were stored.
+int p25_radio_site_last_raw(uint8_t raw[3][12]);
 extern volatile uint32_t p25_tx_source; // 0 the mic, 1 test frames (p25_phy_tx_frame())
 extern volatile uint32_t p25_tx_stats[4]; // calls, LDUs, encoder frames, mic buffers
 

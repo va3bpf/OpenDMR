@@ -117,6 +117,13 @@ static bool multisite_enabled;
 static uint8_t current_rfss, current_site;
 static uint16_t current_syid;
 static uint32_t current_wacn;
+static volatile uint32_t pdu_units;    // PDU data units received (diagnostic)
+static volatile uint32_t site_blocks;  // RFSS/NET/ADJ_STS_BCAST blocks decoded (diagnostic)
+static volatile int last_pdu_n;        // blocks in the last PDU (0 .. P25_SITES_MAX)
+static volatile uint8_t last_pdu_op[P25_SITES_MAX];     // their opcodes (byte 0 & 0x3F)
+static volatile uint8_t last_pdu_bytes[P25_SITES_MAX][2]; // their bytes 0 (LB/P) and 1 (MFID)
+static volatile uint8_t last_pdu_ok[P25_SITES_MAX];     // their CRC ok
+static volatile uint8_t last_pdu_raw[3][12];            // the last PDU's full blocks (diagnostic)
 
 static p25_call_t call;
 static uint32_t control_frequency;
@@ -517,8 +524,17 @@ static void tsdu(const p25_frame *frame)
     if (multisite_enabled) {
         p25_site_status_t site_status;
         for (int i = 0; i < frame->ntsbk; i++) {
-            switch (p25_site_status(&frame->tsbk[i], &site_status)) {
+            int opcode;
+            if (frame->duid == P25_DUID_PDU && i + 1 < frame->ntsbk) {
+                // AMBTC: the header (block i) carries the opcode and some site fields; data block 0 is block i+1
+                opcode = p25_ambtc_site(frame->tsbk[i].bytes, frame->tsbk[i + 1].bytes, &site_status);
+                i++; // the data block was consumed with the header
+            } else {
+                opcode = p25_site_status(&frame->tsbk[i], &site_status);
+            }
+            switch (opcode) {
             case 0x3A: // RFSS_STS_BCAST: the current site and its control channel
+                site_blocks++;
                 current_syid = site_status.system_id;
                 current_rfss = site_status.rfss;
                 current_site = site_status.site;
@@ -526,10 +542,12 @@ static void tsdu(const p25_frame *frame)
                 site_add(site_status.rfss, site_status.site, site_status.channel_id, site_status.channel_number);
                 break;
             case 0x3B: // NET_STS_BCAST: the system id
+                site_blocks++;
                 current_wacn = site_status.wacn;
                 current_syid = site_status.system_id;
                 break;
             case 0x3C: // ADJ_STS_BCAST: a neighbour site and its downlink channel
+                site_blocks++;
                 site_add(site_status.rfss, site_status.site, site_status.channel_id, site_status.channel_number);
                 break;
             default:
@@ -619,6 +637,20 @@ static void unit(int duid)
         break;
     case P25_DUID_TSDU:
     case P25_DUID_PDU: // trunking signalling (RFSS/NET/ADJ_STS_BCAST) also comes as PDU data blocks
+        if (duid == P25_DUID_PDU) {
+            pdu_units++;
+            // keep the last PDU's blocks for the diagnostic screen
+            last_pdu_n = f->ntsbk;
+            for (int i = 0; i < f->ntsbk && i < 3; i++) {
+                last_pdu_op[i] = f->tsbk[i].opcode;
+                last_pdu_bytes[i][0] = f->tsbk[i].bytes[0];
+                last_pdu_bytes[i][1] = f->tsbk[i].bytes[1];
+                last_pdu_ok[i] = (uint8_t)f->tsbk[i].ok;
+                for (int b = 0; b < 12 && b < (int)sizeof(f->tsbk[i].bytes); b++) {
+                    last_pdu_raw[i][b] = f->tsbk[i].bytes[b];
+                }
+            }
+        }
         tsdu(f);
         break;
     default:
@@ -1005,6 +1037,56 @@ void p25_radio_site_status(p25_site_status_view_t *out)
 bool p25_radio_multisite_active(void)
 {
     return multisite_enabled;
+}
+
+// The diagnostic counters for the P25 Sites screen: PDU data units received and RFSS/NET/ADJ_STS_BCAST blocks decoded.
+void p25_radio_site_diag(uint32_t *pdus, uint32_t *blocks)
+{
+    if (pdus != NULL) {
+        *pdus = pdu_units;
+    }
+    if (blocks != NULL) {
+        *blocks = site_blocks;
+    }
+}
+
+// The last PDU's blocks for the diagnostic screen; returns how many were stored (0 .. 3).
+int p25_radio_site_last_pdu(uint8_t opcodes[3], uint8_t bytes0[3], uint8_t bytes1[3], uint8_t ok[3])
+{
+    int n = last_pdu_n;
+    if (n > 3) {
+        n = 3;
+    }
+    for (int i = 0; i < n; i++) {
+        if (opcodes != NULL) {
+            opcodes[i] = last_pdu_op[i];
+        }
+        if (bytes0 != NULL) {
+            bytes0[i] = last_pdu_bytes[i][0];
+        }
+        if (bytes1 != NULL) {
+            bytes1[i] = last_pdu_bytes[i][1];
+        }
+        if (ok != NULL) {
+            ok[i] = last_pdu_ok[i];
+        }
+    }
+    return n;
+}
+
+// The last PDU's raw 12-byte blocks (0 = header, 1 = first data block); returns how many were stored.
+int p25_radio_site_last_raw(uint8_t raw[3][12])
+{
+    int n = last_pdu_n;
+    if (n > 3) {
+        n = 3;
+    }
+    for (int i = 0; i < n; i++) {
+        for (int b = 0; b < 12; b++) {
+            raw[i][b] = last_pdu_raw[i][b];
+        }
+    }
+    return n;
 }
 
 void p25_radio_stop(void)
