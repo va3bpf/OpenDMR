@@ -35,6 +35,7 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 #include "codeplug.h"
 #include "list_screen.h"
 #include "text.h"
@@ -44,7 +45,9 @@
 
 static int count(void)
 {
-    return p25_radio_sites_count();
+    int sites = p25_radio_sites_count();
+
+    return sites > 0 ? sites : 1; // empty: one row that says nothing was heard yet
 }
 
 static void name(int index, char *buffer, size_t size)
@@ -54,7 +57,7 @@ static void name(int index, char *buffer, size_t size)
     if (p25_radio_site_get(index, &s)) {
         snprintf(buffer, size, "RFSS:%02X Site:%02X", s.rfss, s.site);
     } else {
-        buffer[0] = '\0';
+        snprintf(buffer, size, "%s", text(TEXT_P25_SITES_EMPTY));
     }
 }
 
@@ -63,7 +66,15 @@ static void value(int index, char *buffer, size_t size)
     p25_site_view_t s;
 
     if (!p25_radio_site_get(index, &s)) {
-        buffer[0] = '\0';
+        // empty list: show diagnostics (multisite active? control channel heard? status broadcasts decoded?)
+        p25_site_status_view_t st;
+        p25_radio_site_status(&st);
+        bool ms = p25_radio_multisite_active();
+        bool cc = p25_radio_control_heard();
+        snprintf(buffer, size, "ms:%s cc:%s", ms ? "on" : "OFF", cc ? "yes" : "no");
+        if (st.system_id != 0) {
+            snprintf(buffer + strlen(buffer), size - strlen(buffer), " sys:%03X", st.system_id);
+        }
         return;
     }
     if (s.rx_frequency == 0) {

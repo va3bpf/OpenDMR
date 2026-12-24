@@ -319,6 +319,14 @@ void p25_radio_set_target(uint16_t nac, uint16_t tgid)
     tx_tgid = (tgid != 0) ? tgid : 1;
 }
 
+// true: the current channel is a multisite trunk channel (codeplug_channel_p25_multisite); kept across retunes so
+// the sites[] list survives CC <-> VC hops; true only while the channel's receiver is running. Called from the UI
+// task at every tx_target_apply() / path_target() when the channel's Multisite flag may have changed.
+void p25_radio_set_multisite(bool on)
+{
+    multisite_enabled = on && trunk_follow_enabled;
+}
+
 // The group calls of the channel's RX group list (16 bits), read from the flash here (the radio task, at the start)
 // and not by follow_grant() (the receive task)
 static void load_rx_group(void)
@@ -514,6 +522,8 @@ static void tsdu(const p25_frame *frame)
                 current_syid = site_status.system_id;
                 current_rfss = site_status.rfss;
                 current_site = site_status.site;
+                // the site we are on is listed too, so it is visible (and can be returned to)
+                site_add(site_status.rfss, site_status.site, site_status.channel_id, site_status.channel_number);
                 break;
             case 0x3B: // NET_STS_BCAST: the system id
                 current_wacn = site_status.wacn;
@@ -608,6 +618,7 @@ static void unit(int duid)
         }
         break;
     case P25_DUID_TSDU:
+    case P25_DUID_PDU: // trunking signalling (RFSS/NET/ADJ_STS_BCAST) also comes as PDU data blocks
         tsdu(f);
         break;
     default:
@@ -907,9 +918,8 @@ void p25_radio_start(void)
     if (trunk_follow_enabled) {
         load_rx_group();
     }
-    codeplug_channel_t channel;
-    multisite_enabled = trunk_follow_enabled && radio_get_channel(&channel) && codeplug_channel_p25_multisite(&channel);
     sites_reset(); // another control channel: its sites start over
+    // multisite_enabled is set / cleared by p25_radio_set_multisite() when the UI sets the target (tx_target_apply)
     following_call = false;
     hanging = false;
     drop_group = 0;
@@ -980,6 +990,21 @@ bool p25_radio_site_select(int index)
     control_frequency = frequency;
     heard_nac = 0; // the old site's NAC no longer shown
     return true;
+}
+
+void p25_radio_site_status(p25_site_status_view_t *out)
+{
+    if (out != NULL) {
+        out->rfss = current_rfss;
+        out->site = current_site;
+        out->system_id = current_syid;
+        out->wacn = current_wacn;
+    }
+}
+
+bool p25_radio_multisite_active(void)
+{
+    return multisite_enabled;
 }
 
 void p25_radio_stop(void)

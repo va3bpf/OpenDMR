@@ -537,6 +537,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_P25_MULTISITE] = "Multisite",
     [TEXT_P25_SITES] = "P25 Sites",
     [TEXT_P25_SITES_SELECT] = "Select",
+    [TEXT_P25_SITES_EMPTY] = "No sites received",
     [TEXT_KEY_MONITOR] = "Monitor",
     [TEXT_MONITOR_ANALOG_ONLY] = "FM, AM, SSB only",
     [TEXT_KEY_MONITOR_HOLD] = "Monitor (hold)",
