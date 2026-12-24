@@ -117,6 +117,7 @@ static bool multisite_enabled;
 static uint8_t current_rfss, current_site;
 static uint16_t current_syid;
 static uint32_t current_wacn;
+static bool on_neighbour_site; // p25_radio_site_select() moved to a neighbour's CC (not the channel's own frequency)
 static volatile uint32_t pdu_units;    // PDU data units received (diagnostic)
 static volatile uint32_t site_blocks;  // RFSS/NET/ADJ_STS_BCAST blocks decoded (diagnostic)
 static volatile int last_pdu_n;        // blocks in the last PDU (0 .. P25_SITES_MAX)
@@ -951,6 +952,7 @@ void p25_radio_start(void)
         load_rx_group();
     }
     sites_reset(); // another control channel: its sites start over
+    on_neighbour_site = false; // back on the channel's own frequency
     // multisite_enabled is set / cleared by p25_radio_set_multisite() when the UI sets the target (tx_target_apply)
     following_call = false;
     hanging = false;
@@ -1021,6 +1023,7 @@ bool p25_radio_site_select(int index)
     // the new site's CC from now on (call_end() / hanging returns here)
     control_frequency = frequency;
     heard_nac = 0; // the old site's NAC no longer shown
+    on_neighbour_site = true; // on a neighbour's CC, not the channel's own frequency
     return true;
 }
 
@@ -1037,6 +1040,20 @@ void p25_radio_site_status(p25_site_status_view_t *out)
 bool p25_radio_multisite_active(void)
 {
     return multisite_enabled;
+}
+
+// true after p25_radio_site_select() moved the radio to a neighbour site's CC (not the channel's own frequency);
+// cleared on p25_radio_start() when the channel changes back to its own frequency.
+bool p25_radio_neighbour_site(void)
+{
+    return multisite_enabled && on_neighbour_site;
+}
+
+// The current control channel's frequency (10 Hz), as the channel's own frequency or a neighbour site's downlink
+// after p25_radio_site_select(); 0 while not trunk following. For the screens to show the real receive frequency.
+uint32_t p25_radio_current_cc_frequency(void)
+{
+    return on_neighbour_site ? control_frequency : 0;
 }
 
 // The diagnostic counters for the P25 Sites screen: PDU data units received and RFSS/NET/ADJ_STS_BCAST blocks decoded.

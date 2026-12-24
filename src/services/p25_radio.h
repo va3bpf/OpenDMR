@@ -107,6 +107,9 @@ typedef struct {
 } p25_site_status_view_t;
 void p25_radio_site_status(p25_site_status_view_t *out);
 bool p25_radio_multisite_active(void); // true while multisite_enabled (the channel and the trunk following are on)
+bool p25_radio_neighbour_site(void);   // true after a site_select() moved to a neighbour's CC (cleared on channel change)
+// The current control channel's frequency (10 Hz) while on a neighbour site (else 0): the real receive frequency.
+uint32_t p25_radio_current_cc_frequency(void);
 // Diagnostic counters for the P25 Sites screen: PDU data units received, of them the decodable RFSS/NET/ADJ_STS_BCAST blocks.
 void p25_radio_site_diag(uint32_t *pdus, uint32_t *blocks);
 // The last PDU's blocks for the diagnostic screen: up to 3 pairs (opcode, byte 0, byte 1, ok) — returns the count.
