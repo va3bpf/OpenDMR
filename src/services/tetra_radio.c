@@ -79,7 +79,23 @@ bool tetra_radio_voice(void)
 static void on_signal(void *ctx, const uint8_t *b, int n, uint8_t tn)
 {
     (void)ctx;
+    if (phy.cell.dmo) {
+        tetra_mac_dm_block(&mac, b, n, phy.clock);
+        return;
+    }
     tetra_mac_block(&mac, b, n, tn, phy.clock);
+}
+
+static void on_dm(void *ctx, const uint8_t *s, const uint8_t *h)
+{
+    (void)ctx;
+    tetra_mac_dm_sync(&mac, s, h, phy.clock);
+    phy.e30 = mac.dm_dcc;
+    phy.cell.mcc = (uint16_t)(mac.dm_mni >> 14);
+    phy.cell.mnc = (uint16_t)(mac.dm_mni & 0x3FFF);
+    // the next burst may be the traffic's, before the next look at the masks
+    phy.speech_mask = tetra_mac_traffic_mask(&mac, phy.fn);
+    phy.signal_mask = tetra_mac_signal_mask(&mac);
 }
 
 static void on_speech(void *ctx, uint8_t tn, const uint8_t *a, const uint8_t *b, bool good)
@@ -119,6 +135,7 @@ static void rx_init(void)
     tetra_acelp_init(&acelp);
     phy.on_signal = on_signal;
     phy.on_speech = on_speech;
+    phy.on_dm = on_dm;
     phy.ctx = NULL;
     inject_pos = 0;
     playing = false;
@@ -127,6 +144,9 @@ static void rx_init(void)
 // after each chunk: the cell to the MAC, the call's timeslots to the receiver, the playback with the call
 static void follow_call(void)
 {
+    if (mac.dmo && !phy.cell.dmo) {
+        tetra_mac_init(&mac); // a cell after direct mode: nothing of it kept, its encryption not known yet
+    }
     if (phy.cell.sysinfo_valid) {
         tetra_mac_cell(&mac, phy.cell.main_carrier, phy.cell.bs_service);
     }
@@ -163,21 +183,21 @@ static void samples(int16_t *x, int n)
 static void poll(void)
 {
     tetra_result_t r;
-    r.locked = phy.locked;
+    r.locked = phy.locked && phy.heard;
     r.cell = phy.cell;
     r.stats = phy.stats;
     r.tn = phy.tn;
     r.fn = phy.fn;
     r.mn = phy.mn;
     r.call = mac.call;
-    r.aie = mac.aie_known && mac.aie;
+    r.encrypted = tetra_mac_call_encrypted(&mac);
     r.playing = playing;
     taskENTER_CRITICAL();
     r.seq = tetra_radio_view.seq;
     if ((r.stats.sync_ok != tetra_radio_view.stats.sync_ok) ||
         (r.stats.sysinfo_ok != tetra_radio_view.stats.sysinfo_ok) || (r.locked != tetra_radio_view.locked) ||
         memcmp(&r.call, (const void *)&tetra_radio_view.call, offsetof(tetra_call_t, last_heard)) ||
-        (r.playing != tetra_radio_view.playing)) {
+        (r.encrypted != tetra_radio_view.encrypted) || (r.playing != tetra_radio_view.playing)) {
         r.seq++;
     }
     bool changed = (r.seq != tetra_radio_view.seq);

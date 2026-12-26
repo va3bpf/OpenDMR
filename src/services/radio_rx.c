@@ -66,7 +66,9 @@
 #include "ident_radio.h"
 #include "tetra_radio.h"
 #include "mdc_rx.h"
+#include "heard_tone.h"
 #include "radio_internal.h"
+#include "tone_control.h"
 
 #define TUNE_SETTLE_MS 20 // after a channel change the FD6818 noise reading is low a moment: no squelch opening
 #define SCAN_SETTLE_MS 10 // scanning a digital channel: the signal read only from this long after the retune
@@ -318,11 +320,16 @@ void aprs_rx_update(void)
 {
     // Not in a scan, but in the dual watch when it stays on the path (the 135 ms between paths too short for it)
     bool watched = !rs.is_scanning || (rs.dual_watch && rs.dual_watch_held);
-    bool want = is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&
-                (aprs_rx_asked || aprs_rx_channel) && !sstv_tx_running(); // the SSTV sender's: its overlay RAM
+    bool frames = (aprs_rx_asked || aprs_rx_channel) && !aprs_tuned_away();
+    // also for the bass and treble on any FM channel: its audio through the CPU (#580), no APRS frames looked for
+    bool want = is_fm() && !rs.is_transmitting && watched && (frames || tone_control_on()) &&
+                !sstv_tx_running(); // the SSTV sender's: its overlay RAM
 
-    if (rs.aprs_running && aprs_radio_denoise_changed()) { // the option changed: again with it
+    if (rs.aprs_running && aprs_radio_denoise_changed()) { // the option, bass or treble changed: again with them
         aprs_rx_stop();
+    }
+    if (rs.aprs_running) {
+        aprs_radio_decode(frames);
     }
 
     if (want == rs.aprs_running) {
@@ -332,7 +339,7 @@ void aprs_rx_update(void)
         aprs_rx_stop();
         return;
     }
-    rs.aprs_running = aprs_radio_start(!rs.broadcast_needs_amp && !audio_sw_broadcast);
+    rs.aprs_running = aprs_radio_start(!rs.broadcast_needs_amp && !audio_sw_broadcast, frames);
     if (rs.aprs_running) {
         bool amp = rs.audio_needs_amp; // the squelch open: its sound stops while the switch moves
 
@@ -390,6 +397,19 @@ void squelch_close(void)
     signal_low = 0;
 }
 
+// Before a transmission: the squelch closed, the speaker's amplifier silent first (TX_AMP_STOP_MS) when it played.
+// The FD6818 going to transmit under an amplifier still on was a click with the squelch open, on any FM channel (#394).
+// No playback buffer to wait for here (the FD6818's audio straight to the amplifier): only the amplifier's switch-off
+#define TX_AMP_STOP_MS 5
+void squelch_close_for_tx(void)
+{
+    if (rs.audio_needs_amp) {
+        audio_amp(false);
+        vTaskDelay(pdMS_TO_TICKS(TX_AMP_STOP_MS));
+    }
+    squelch_close();
+}
+
 // The standby LED (#415): with the option on, the green LED flashes STANDBY_LED_ON_MS every STANDBY_LED_EVERY_MS
 // while nothing is heard and the radio doesn't transmit. A signal owns the LED (the squelch, the voice): a flash it
 // meets is left to it
@@ -405,7 +425,7 @@ static bool rx_heard(void)
 
 static bool standby(void)
 {
-    return extra_option(EXTRA_OPTION_STANDBY_LED) && !rx_heard() && !rs.is_transmitting;
+    return extra_option(EXTRA_OPTION_STANDBY_LED) && !rx_heard() && !rs.is_transmitting && !rs.asleep;
 }
 
 void standby_led_pass(void)
@@ -461,7 +481,7 @@ void apply_channel(void)
 
     taskENTER_CRITICAL();
     memcpy(&next, &rs.requested, sizeof(next));
-    valid = rs.has_requested;
+    valid = rs.has_requested && !rs.asleep; // asleep: the receiver off (trx_idle()), the channel tuned at the wake
     rs.has_new_channel = false;
     taskEXIT_CRITICAL();
     tune_channel(&next, valid);
@@ -1053,6 +1073,9 @@ void squelch_check(void)
         }
         close = (signal_low >= hold);
     }
+    // the tone the signal carries (#747), on a channel without its own; under a squelch held open a carrier, not noise
+    heard_tone_pass(fm && rs.has_carrier && !close && (rs.channel.rx_tone == CODEPLUG_CSS_NONE) &&
+                    ((level < SQUELCH_OPEN) || (noise < noise_level(band_default_sql()))));
     if (!rs.has_carrier && open && ((int32_t)(xTaskGetTickCount() - settled_at) >= 0)) {
         rs.has_carrier = true;
         css_missing = 0;
@@ -1073,7 +1096,8 @@ void squelch_check(void)
     // the speaker may play: the receive tone there (if any), and not a channel that receives APRS with its sound off
     // (#542: the packets decoded all the same, af_out_closed()), unless held open by the monitor
     bool tone_ok = (!tone || trx_rx_tone_detected(rs.channel.rx_tone)) &&
-                   (monitor || !aprs_rx_channel || !extra_option(EXTRA_OPTION_APRS_SOUND_OFF));
+                   (monitor || !aprs_rx_channel || !extra_option(EXTRA_OPTION_APRS_SOUND_OFF)) &&
+                   !(rs.channel.not_in_codeplug_flag & CODEPLUG_SILENT);
 
     if (rs.speaker_open && !rs.audio_needs_amp) { // the APRS receiver's switch moved under it (aprs_rx_update())
         audio_amp(true);

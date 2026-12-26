@@ -49,6 +49,7 @@
 #include "mdc1200.h"
 #include "mdc_rx.h"
 #include "codeplug.h"
+#include "fwdata.h"
 #include "dmr.h"
 #include "hotspot.h"
 #include "p25_radio.h"
@@ -65,6 +66,9 @@
 
 #define BEEP_DMR_TX_STOP  0x02 // settings.beep_options
 #define TX_TONE_GAIN_STEP 12   // the air level 1 .. 10 to the Tone1 gain (the UV-K5 firmware sends its tones at 66)
+// DTMF not by the air level: each tone at 72 is 60 % of the channel's deviation together (HackRF 2026-12-24: 768 Hz
+// each on 12.5 kHz, 1536 Hz on 25 kHz; the chip halves each tone of a pair and scales with the bandwidth)
+#define TX_DTMF_GAIN 72
 #define TAIL_MS           300  // the stock firmware sends the tail this long (0x300DD44)
 
 #define POWER_LEVELS 10 // 50 mW ... 10 W, then the user power
@@ -128,7 +132,7 @@ void transmit_on(void)
     uint32_t tx = rs.channel.tx_freq;
 
     aprs_rx_stop(); // its recording holds the modem's work mode, which the FM transmission changes
-    squelch_close();
+    squelch_close_for_tx();
     mdc_rx_arm(false); // the FSK receiver off while sending (receive_on() arms it again)
     rx_beep_cancel();
     leds_red(true);
@@ -266,8 +270,10 @@ void tx_signal_update(void)
     if ((hz1 == 0) && (hz2 == 0)) {
         trx_tx_tone_end();
     } else {
+        bool pair = (hz1 != RADIO_TX_SILENT) && (hz2 != 0);
+
         trx_tx_tone((hz1 == RADIO_TX_SILENT) ? 0 : hz1, hz2,
-                        (uint8_t)(sound_tx_tones.air_level * TX_TONE_GAIN_STEP));
+                    pair ? TX_DTMF_GAIN : (uint8_t)(sound_tx_tones.air_level * TX_TONE_GAIN_STEP));
     }
     signal_sent[0] = hz1;
     signal_sent[1] = hz2;
@@ -611,6 +617,9 @@ radio_tx_check_t tx_check(const codeplug_channel_t *c, bool valid)
     }
     if (!codeplug_mode_can_transmit(c->mode)) {
         return RADIO_TX_RX_MODE;
+    }
+    if (!fwdata_ok() && (c->mode != CODEPLUG_MODE_FM) && !codeplug_mode_is_ssb(c->mode)) {
+        return RADIO_TX_NO_FWDATA;
     }
     if (!codeplug_frequency_can_transmit(c->tx_freq) || !in_band_limits(c->tx_freq)) {
         return RADIO_TX_OUT_OF_BAND;

@@ -48,6 +48,9 @@ void radio_start(void); // the radio task
 void radio_set_channel(const codeplug_channel_t *channel);
 bool radio_get_channel(codeplug_channel_t *channel); // the channel given; false: none
 void radio_retune(void); // the channel tuned again (a new frequency correction, freq_cal.h)
+// The auto sleep (app/sleep.c): the receiver off (no channel tuned, nothing transmitted), the channel given since kept;
+// awake again: tuned to it
+void radio_sleep(bool on);
 uint32_t radio_rx_frequency(void);                   // 0: no channel
 uint32_t radio_tx_frequency(void); // transmitting: the frequency on the air (10 Hz); 0: not transmitting
 // Transmitting FM: the carrier moved to frequency (10 Hz) without ending the transmission (a satellite's uplink
@@ -71,6 +74,7 @@ typedef enum {
     RADIO_TX_OUT_OF_BAND, // not a frequency of the radio, or out of the band limits of the settings
     RADIO_TX_RF_NO_LOCK,  // the FD6818's synthesizer didn't lock at power on (trx_locked()): no transmitting
     RADIO_TX_NO_CALLSIGN, // M17, YSF, D-STAR: the radio name, sent as the callsign, has no letter or digit
+    RADIO_TX_NO_FWDATA,   // a digital mode without the firmware data (fwdata.h): no codec to send the voice
 } radio_tx_check_t;
 
 radio_tx_check_t radio_tx_check(void); // can the channel given transmit (the transmit screen shows why not)
@@ -200,11 +204,24 @@ typedef struct {
     int8_t direction; // 1 up, -1 down
     bool trigger;
     int16_t threshold_dbm;
+    bool peak; // trigger: on the signal's strongest point (the middle of those 3 dB under it), not on its first one;
+               // the sides of a stronger signal ahead (radio_sweep_is_side()) are not signals
+    uint32_t near;    // with peak: a signal just looked at (0: none), its sides are not signals either
+    int16_t near_dbm;
 } radio_sweep_t;
+
+// A reading db_under dB under a signal apart from it (10 Hz): only that signal's side (a transmitter a few metres away,
+// measured: 23 dB down at 12.5 kHz, 38 at 20, 50 at 25, 60 from 30 to over 100)
+static inline bool radio_sweep_is_side(uint32_t apart, int db_under)
+{
+    return (apart <= 10000U) &&
+           (db_under >= ((apart <= 1500U) ? 15 : ((apart <= 3000U) ? 25 : ((apart <= 5000U) ? 35 : 40))));
+}
+
 bool radio_sweep_start(const radio_sweep_t *sweep, uint32_t from); // the same row again: its readings kept
 void radio_sweep_stop(void);
 uint32_t radio_sweep_read(uint8_t *out, uint16_t count); // the bins; returns the passes done
-bool radio_sweep_found(uint32_t *frequency);             // once: the trigger stopped it at frequency
+bool radio_sweep_found(uint32_t *frequency, int *dbm);   // once: the trigger stopped it at frequency, its signal
 uint32_t radio_sweep_position(void);                     // the frequency tuned now
 uint32_t radio_sweep_peak(uint16_t bin); // where a bin's reading was (its strongest point); 0: none yet
 

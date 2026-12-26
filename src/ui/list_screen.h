@@ -81,7 +81,7 @@ typedef struct {
 } ui_number_t;
 
 // Anything else: shown by format(), changed by change() (-1 / +1, with the side buttons held); select(): what the
-// left key does on an item without change() (an action), none on an item with a value
+// left key does: an action on an item without change(), the value typed on one with it (a screen of its own)
 typedef struct {
     void (*format)(char *buffer, size_t size);
     void (*change)(int direction, uint8_t modifiers); // may be NULL
@@ -116,6 +116,7 @@ typedef struct {
     void (*value)(int index, char *buffer, size_t size); // right aligned, in the label colour; may be NULL
     void (*pick)(int index);
     text_id_t action; // the left key's label; 0 (the language name, never one): Select
+    bool (*checked)(int index); // several chosen: a checkbox on each row, pick() switches it; may be NULL
 } ui_pick_list_t;
 
 extern const ui_screen_t list_screen;      // arg: the ui_list_t

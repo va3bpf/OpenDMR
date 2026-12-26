@@ -111,6 +111,7 @@ typedef struct {
     int16_t bar;        // the time left, 0 - 1000; -1: none
 } scan_card_t;
 void scan_card_draw(int32_t y, int32_t h, const scan_card_t *card);
+void scan_plain_draw(int32_t y, int32_t h, const scan_card_t *card); // its text alone, no card (the VFO scan's page)
 // A chip (a rounded label on a tint of colour) at x, y; strong: the text (and icon) in colour, else in the label
 // colour. Returns the x after it and its gap. icon: ICONS_COUNT for none
 int32_t chip_draw(int32_t x, int32_t y, const char *text, const font_t *font, theme_colour_t colour, bool strong);
@@ -144,6 +145,9 @@ int32_t mode_box_width(const font_t *font);
 #define SWITCH_WIDTH  34
 #define SWITCH_HEIGHT 18
 int32_t switch_draw(int32_t right, int32_t y, bool on);
+// A checkbox (a list where several are chosen), its right edge at right, CHECKBOX_SIZE high; returns its left edge
+#define CHECKBOX_SIZE 18
+int32_t checkbox_draw(int32_t right, int32_t y, bool checked, theme_colour_t colour);
 // A bool's value as a switch: 1 On, 0 Off (text(TEXT_ON / TEXT_OFF)), -1 another one (N/A ...: shown as text)
 int switch_value(const char *value);
 // A band of the screen's full width in colour: a lighter top (the status bar) or a darker bottom (the bottom bars)
@@ -343,6 +347,8 @@ typedef struct {
     bool adjustable; // LEFT / RIGHT and the knob change the value (the hint bar says so: the list's own)
     bool is_bool;    // the value is a bool variable's: shown as a switch while it is On or Off (not N/A ...)
     uint8_t number;  // shown before the name (the digit keys jump to it: list_digit_jump()); 0: none
+    bool has_checkbox; // a checkbox on the right instead of the value
+    bool checked;
 } list_view_row_t;
 
 void list_view_draw_row(int32_t row, const list_view_row_t *data);  // row 0 (top) .. LIST_VIEW_ROWS - 1

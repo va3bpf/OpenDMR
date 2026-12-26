@@ -370,20 +370,30 @@ played, there is no callsign filter).
 - **Transmit**: from the radio's callsign (the CPS's General settings). **D-STAR** on the CPS's General page sets the
   repeater's or hotspot's callsign and module (e.g. `VA3BPF`, `B`), MY2, YOUR (empty: CQCQCQ; `       E` is the
   gateway's echo test) and a 20-character message.
-- **Via a repeater or hotspot**: a channel marked so (the CPS's "Via repeater / hotspot", or the **RPT** row of the
-  channel details on the radio, LEFT / RIGHT) sends RPT1 = the repeater's callsign + module (`VA3BPF B`), RPT2 = its
-  callsign + G; otherwise simplex (DIRECT).
+- **Via a repeater or hotspot**: a channel marked so (the CPS's "Via repeater / hotspot", or **RPT** on the
+  radio, below) sends RPT1 = the repeater's callsign + module (`VA3BPF B`), RPT2 = its
+  callsign + G; otherwise simplex (DIRECT). Which repeater: the one of the D-STAR settings, or one of the CPS's
+  **D-STAR repeaters** list chosen for the channel (several local repeaters, each its own callsign and module).
+- **RPT on the radio**: on the editing screen (hold the menu key) or in the channel details, of a channel or the VFO, the
+  knob or ◀ ▶ goes through `DIRECT`, the repeater of the D-STAR settings, then those of the **D-STAR repeaters** list.
+  For several hotspots with one callsign, put it into the list once with each module (`VA3BPF B`, `VA3BPF C`).
+- **YOUR on the radio**: # on a D-STAR channel or VFO lists `CQCQCQ`, the CPS's **D-STAR contacts** (a name and a
+  YOUR, e.g. `REF001CL` to link module C of REF001), then the reflector commands **Unlink** (`       U`), **Info**
+  (`       I`) and **Echo test** (`       E`). The one picked shows beside `All` and is sent from the next
+  transmission on (a short press of the PTT links or unlinks), until another is picked or the radio is switched off;
+  then the D-STAR settings' YOUR again.
 - Received by software demodulation (GMSK) and our own D-STAR vocoder, transmitted with our own D-STAR encoder; tested
   with an MMDVM hotspot (it receives our transmissions at 0.0 % BER).
 
 **TETRA** (ETSI EN 300 392, pi/4-DQPSK 18000 symbols/s, 25 kHz, **receive only**): set the receive frequency to a
-TETRA base station's main carrier (downlink). The bottom bar shows `TETRA` and `25K`; until the cell is found,
-"Looking for a TETRA cell..." below the frequencies.
+TETRA base station's main carrier (downlink), or to a direct mode (DMO) frequency (see [Direct mode](#tetra-dmo)).
+The bottom bar shows `TETRA` and `25K`; until the cell is found, "Looking for a TETRA cell..." below the frequencies.
 
 - Once the radio follows the cell and has its synchronization (once a second): the cell's card, its network MCC-MNC
   large (`302-1`), the country of the MCC under it, then the location area (`LA 1234`), how long it has been followed
   and the colour code (`CC 5`).
-- Only TETRA downlink is received, and only on the carrier tuned. It cannot transmit: PTT shows "TETRA Rx Only".
+- Only TETRA downlink and direct mode are received, and only on the carrier tuned. It cannot transmit:
+  PTT shows "TETRA Rx Only".
 - Sensitivity (a cell simulated with a HackRF): at -112 dBm nearly every second decoded; at -117 dBm followed within
   some 6 s, then half the synchronizations decoded; still followed at -119 dBm.
 
@@ -395,17 +405,27 @@ the carrier tuned takes the card's place:
 - its timeslot (`TS 2`).
 
 A call already going is found by its speech alone. On the status bar:
-- `ENC`: the call or the cell is encrypted, and its speech is never decoded;
+- `ENC`: the call is encrypted, or could be, and its speech is never decoded;
 - `MUTE`: the speech is not played (TETRA voice off).
 
 **TETRA voice** (the editing screen's tile, TETRA only) is **off by default and off again at every power on**: it is
-never saved. On, the speech of a call that is not encrypted is decoded (ACELP, our own decoder) and played. A call is
-played only when:
-- the cell offers no air interface encryption;
-- neither the call's set-up nor its basic service says it is encrypted.
+never saved. On, the speech of a call that is not encrypted is decoded (ACELP, our own decoder) and played:
+- on a cell without air interface encryption: every call, unless its set-up says it is end-to-end encrypted;
+- on a cell that offers air interface encryption: only a call whose set-up was received in clear, with its channel, and
+  says no end-to-end encryption. A call joined after its set-up shows `ENC` until the cell repeats the set-up.
 
 There is no decryption of any kind. Calls on another carrier are not followed: the radio stays on the carrier tuned.
 Speech over the air (HackRF): at -112 dBm 1 % of the frames lost, at -115 dBm 5 %, at -117 dBm about 20 %.
+
+<a id="tetra-dmo"></a>**Direct mode (DMO)**, radio to radio with no base station (ETSI EN 300 396).
+Tune the frequency the radios use: there is nothing to select, direct mode is told apart from a cell by what is received.
+- A call shows the talker's number large, the group's number (GSSI) or the called number in the chip, `DMO` in place
+  of the timeslot, and the country and network (MCC-MNC) of the talker.
+- Followed but with no call, the screen shows `DMO`; with nothing on the air, "Looking for a TETRA cell...".
+- `ENC`, `MUTE` and **TETRA voice** are as above: a call that says it is encrypted (air interface or end-to-end) is
+  never decoded.
+- Short data and data calls are not received, and DMO repeaters and gateways are not supported.
+- Tested with a signal generated by an SDR (`tetra/py/tetra_dmo_tx.py`), not yet with a DMO radio.
 
 - Listening to calls on networks not meant for the public is an offence in many countries, and even receiving their
   signalling may be. Check the rules where you are before using TETRA mode, and leave TETRA voice off unless you are
@@ -442,9 +462,10 @@ As the channel's editing screen (see [3](#editing-hold-the-menu-key)); after the
   - the caller's card: the callsign, large (its DMR ID when not known); the name, the city and state, the country
     (from the DMR ID database, see [13](#13-cps-hotspot-firmware-update); the city and state can be hidden: Display
     options → Caller's place). The country also shows without the database: it comes from the ID's first 3 digits; with a database, an ID that is not in it gets no country (not registered: its digits may be anyone's);
-  - the position: when the call carries one (ETSI GPS Info, as sent by other radios), the pin with the distance and
-    the direction from your position ("12.3 km NE") on the right of the country's line; without your position, the
-    caller's coordinates;
+  - the position: when the call carries one (ETSI GPS Info, as sent by other radios), the caller's
+    coordinates and locator in place of the city and state ("43.6426N 79.3871W FN03hp"; 4 characters of the locator
+    with a longitude of 3 digits), and the pin with the distance and the direction from your position ("12.3 km NE") on
+    the right of the country's line (not without your position);
   - at the card's foot, under a hairline, the radio's receive and transmit frequencies (receive in white, transmit in
     red; `--` on a receive-only channel; none when the channel's frequencies are hidden);
   - under the card: the talk group (or whom a private call is for: a group call contact's name with its number after
@@ -455,6 +476,10 @@ As the channel's editing screen (see [3](#editing-hold-the-menu-key)); after the
 - On DMR and P25 channels, the channel screen shows the last two callers of Last heard of that same protocol (callsign
   and name, how long ago, and the talk group or `PC` of each call). The caller shows there within about 0.7 s.
   Display options → **Recent callers** turns the block off (it is on by default); FM, AM, USB, LSB and NXDN channels never show it.
+- FM without a receive tone set: the CTCSS or DCS tone of the signal received is read by itself and shown in green
+  after `RX` over the receive frequency of the VFO screen (`RX 88.5Hz`), also when a scan has
+  stopped on it. It takes about a second, and is not read while the VFO has a receive tone of its own. An MDC1200 or
+  DTMF caller card hides it.
 - FM: audio when the squelch opens; ▶ ◀ change the squelch, shown on the screen for a moment. 0 % is always open
   (the noise is heard); a receive tone still applies. The squelch changed on a channel is for now (back to the
   channel's own after another channel, the VFO or power off); on a VFO it is kept. A channel without its own squelch
@@ -463,6 +488,8 @@ As the channel's editing screen (see [3](#editing-hold-the-menu-key)); after the
   digits; a private contact's name when a contact has that number, the ID then under it), `MDC1200` under it, `EMERG`
   in the status bar for an emergency. The card stays while the carrier is heard and 5 s after (a PTT ID sent at the
   end of a transmission), and the ID goes into Last heard. It is decoded under a closed squelch as well.
+- FM, DTMF: the DTMF symbols of a transmission (an ANI, a code typed) show the same way, the symbols large (the last
+  20) and `DTMF` under it; when the carrier closes they go into Last heard. A new transmission starts them again.
 
 ---
 
@@ -507,6 +534,29 @@ While transmitting:
   confirmation tone) for good: a channel gets Zone Skip (All Skip in All Channels) in the codeplug, a VFO frequency
   is kept in the radio (up to 32). The scan goes on, and shows how many are locked out. **PTT** stops the scan and
   transmits; **any other key** stops it.
+- VFO scan, the menu key: the scan's settings. **Scan from** / **Scan to** (the limits): the knob or ◀ ▶ 1 MHz a
+  step (a side key held: the VFO's step); the menu key types the frequency on the keypad as on the VFO (MHz, the
+  digits not typed are zeros: `4334` = 433.400 MHz), the left key sets it, a limit past the other one is refused.
+  In this list the digits jump to the row of that number.
+- **Spectrum** (in the scan's settings, on by default): the VFO scan's picture is the spectrum and waterfall. Off: the
+  frequency large, running with the scan, and under it what the scan does and the keys. The scan is as fast, it
+  always stops on a signal (**Stop on signal** stays On; the CTCSS or DCS tone or the caller is shown there), and
+  **▲** / **▼** pause it and go on.
+- **Identify** (the first row of the scan's settings): the signals the VFO scan identifies, a checkbox each: DMR, P25,
+  NXDN, C4FM, D-STAR, M17, Analog; the menu key on a row checks it or not. None checked is "Off": the scan as before.
+  With some checked the scan stands at a signal it finds and looks what it is ("Identifying..." in the title, mostly
+  1 - 3 s), and "Recent signals" shows it: `438.50000  DMR CC1 TS2  -82`, `439.12500  P25 293  -95`,
+  `433.46000  Analog 88.5Hz  -71` (the CTCSS or DCS tone, when it has one). A kind that
+  isn't checked is not listed and doesn't stop the scan.
+  - Stop on signal off: noted, and the scan goes on. On: it stops at the signals checked and plays them in the mode
+    found; the VFO's own mode is back when the scan goes on, and ending the scan there leaves the VFO on that frequency
+    and mode.
+  - A frequency identified is not looked at again for a minute. ◀ / ▶ while it identifies: on without waiting.
+  - **Signals found** (the second row): the last ones identified (up to 16, until power off); the menu key on a row sets
+    the VFO in use to its frequency, mode and colour code (NAC, RAN ...) and ends the scan.
+  - A wide range takes longer (10 ms a point: 10 MHz in 12.5 kHz steps about 8 s a pass), so a short transmission may
+    be missed. DMR without a repeater is on the air only half of the time: it may take a few passes. Steps under
+    12.5 kHz are slower.
 - After a Stop mode scan stopped on a signal its card stays: **▲** / **▼** or the knob scan again that way; any other
   key takes the card away (the channel or VFO screen as usual).
 - **Lockout** on the channel's or VFO's editing screen (hold the menu key; Off / Temp / Permanent, with the
@@ -518,12 +568,16 @@ While transmitting:
   and the P25 talk groups locked out of trunk following (`P25 TG …`, Temp or Saved).
   The menu key on a row unlocks it, the last row unlocks them all.
 - Radio options: Scan delay (how long it stays), Scan dwell (the time on each channel / frequency), Scan mode (Hold /
-  Pause / Stop), Scan On Boot, Scan zones.
+  Pause / Stop), Scan On Boot, Scan zones, Priority channel.
 - **Scan zones**: the zones the scan of **All channels** covers. The row shows All, or how many are chosen; the menu
   key opens the codeplug's zones, the menu key on one switches it On / Off. With some chosen, a scan started in All
   channels visits only the channels of those zones (All Skip still skips); none chosen, it scans every channel as
   before. A scan in any other zone stays its own. The choice is by the zones' places in the codeplug: after moving or
   deleting zones in the CPS, check it again.
+- **Priority channel**: Off, or a channel (◀ ▶ or the knob step through the channels in use). A channel scan of a zone
+  that has it goes there every 2 s between two other channels, then on where it was going; a signal on it pauses the
+  scan as on any channel. It is not looked at while the scan stands on another channel's signal, nor when it is
+  skipped. It is a channel number: after moving channels in the CPS, check it again.
 - **Scan On Boot** on: at power on, once the channel or VFO screen the radio starts on shows (after the PIN or the
   boot screen), the radio tries to start its scan by itself, as **SK1 + ▲** would (without the error beep when
   there is nothing to scan). No boot scan with dual watch on, or when the radio starts on the FM radio. The setting takes effect
@@ -566,6 +620,9 @@ screen with one more path watched: the **selected path** is the home screen's ch
 - A path with a signal: framed in green, its card faintly tinted green, the other faded, its S meter's bar lit. A DMR
   call: the caller's callsign replaces the name (its ID when not known), the ID goes to the header's right and the
   path's name to its left.
+- After a call the path's card keeps it for 10 minutes: the caller and the time it ended ("BG8AM  14:32:05") in green, in
+  place of the tone or the timeslot and talk group; "Heard" when the caller is not known (an analog signal from 1 s on).
+  The PTT on that path or another channel or frequency there clears it.
 - **Transmit**: always on the selected path (the one with the red transmit tag); a signal on the other path doesn't
   change it. To answer on the other path, select it with ▲ / ▼ first, also while it receives.
 - Bottom bar: Menu on the left; on the right where the back key goes (VFO or Channel), Close while SK2 is held.
@@ -587,7 +644,8 @@ screen with one more path watched: the **selected path** is the home screen's ch
   now (on a channel: until another channel, the VFO or power off); a contact also brings its timeslot. Your own DMR ID is set in Settings (User DMR ID), not here.
 - In FM # is the DTMF entry: digits, * and # type the code, ◀ deletes, the menu key sends it. Its timing (digits
   a second, the delay before the first one...) is set in the CPS: Radio settings, DTMF; 5 digits a second when the
-  codeplug has none.
+  codeplug has none. DTMF goes out at a fixed level (both tones together 60 % of the channel's deviation, the two
+  tones equal); the Air tone level of FM Tx tones sets the start / end tones only.
 
 ### Contact list (SK2 + #)
 
@@ -604,6 +662,9 @@ SK2 + # on a main screen: choose one and press the menu key, it becomes the tran
   be deleted).
 - **FM DTMF contacts**: DTMF numbers for FM.
 - **New contact**: name (letters on the digit keys), number, type, timeslot; the menu key saves it.
+- **TG lists**: the RX group lists of the codeplug. The menu key opens one: **Add contact** first (a group call
+  contact picked goes to the end of the list, up to 64), then its talk groups (the menu key on one removes it, after a
+  question). Each change is saved at once. New lists and their names are made in the CPS.
 
 ---
 
@@ -635,6 +696,9 @@ receive filters take. A report only updates the position of a station already in
 stay); a station not there yet is added. Receive only: location requests are not answered.
 ▲ ▼ move (SK2 + ▲ ▼: first / last); menu key: transmit to that talk group from now on (SK2 + menu key: a private
 call to the caller); **#** held clears the list.
+**Menu key held**: the page of a caller whose position is known, of any mode: the distance and direction from you, when
+it was heard, its coordinates, locator, and its talker alias if it sent one; ▲ ▼ the other callers with a position, the
+menu key (**QR**) shows the position as a QR code.
 APRS stations heard (the packets of an APRS channel) are in the list too; Main menu → APRS → **Stations heard**
 shows them alone (there **#** held clears nothing). On one, the menu key opens its page: the
 distance and direction from you, when it was heard, its position, locator and comment; ▲ ▼ the other stations. There
@@ -745,7 +809,8 @@ APRS and the satellite screen can use the GPS location.
 
 <img src="manual/en/gps-menu.png" alt="GPS menu"> <img src="manual/en/position-qr.png" alt="Position QR code">
 
-A phone's camera opens the code in a map app: the position of an APRS station (its page in Last heard, menu key) or
+A phone's camera opens the code in a map app: the position of an APRS station or of a caller with a position (its
+page in Last heard, menu key) or
 yours (the GPS page, menu key → Position QR). It opens with the map of APRS options → **QR map**; **▲ ▼** or the knob
 show the others, for this time only:
 
@@ -873,7 +938,7 @@ then 2: the 12th row), slower the digit is a number of its own; else ▲ ▼.
 | Batt. Cal | Correction of the battery voltage shown (±0.5 V) |
 | Eco Level | How much the receiver saves power |
 | Safe Pwr-On | Kept for later: no effect in this firmware yet |
-| Auto Pwr-Off / APO with RF | Power off after this long without use: Off / 30 / 60 / 90 / 120 / 180 min, a melody one minute before; with the second on, a received signal counts as use |
+| Auto sleep / Sleep: RF is activity | Sleep after this long without use: Off / 30 / 60 / 90 / 120 / 180 min. Asleep, the screen, the receiver, the GPS and the FM radio are off (no calls heard, no APRS beacons); any key or the knob wakes the radio where it was, and that key does nothing else (the PTT doesn't transmit). With the knob on the power can't be cut, so the radio sleeps instead of switching off. Transmitting, scanning, the hotspot and the cable count as use; with the second on, a received signal does too |
 | Sat | Kept for later (Manual / Auto): no effect yet |
 | GPS | Off / On / NMEA (NMEA sentences out of the programming cable) |
 | Keep menu places | On: the menus open where they were left, also after power off (off: only until power off) |
@@ -888,7 +953,7 @@ then 2: the 12th row), slower the digit is a number of its own; else ▲ ▼.
 |---|---|
 | Band Limits | Off / On (amateur bands) / CPS (as set in the CPS) |
 | Filter time | After a DMR talk group is heard, only that one is heard for this long |
-| Scan delay, Scan dwell, Scan mode, Scan On Boot, Scan zones | See [7](#7-scanning) |
+| Scan delay, Scan dwell, Scan mode, Scan On Boot, Scan zones, Priority channel | See [7](#7-scanning) |
 | Boot screen | Boot screen and boot melody at power on (off by default: straight to the main screen) |
 | VHF / 220 / UHF Squelch | Default squelch of the channels of each band (50 % on a new radio; 0 % always open, 10 % opens on a very weak signal, 60 % and above hold strong signals only, 65 to 100 % are the same tightest level) |
 | PTT latch | One press of the PTT starts transmitting, another one stops; needs the channel's TOT |
@@ -954,14 +1019,18 @@ each in the source (`src/graphics/themes/`).
 |---|---|
 | Timeout beep | On: the last 5 seconds of a transmit timeout (TOT) beep once a second, not muted by No Keys |
 | Beep vol | Volume of the key beeps and other beeps |
-| DMR beep | DMR transmit start / stop beeps |
+| DMR beep | DMR transmit start / stop beeps (a talk permit tone set in the CPS replaces the start beep) |
 | RX beep | Beeps on receive: None / Carrier (when it ends) / Talker (when a DMR talker ends) / Talker+start (when it starts too) / Both (carrier and talker) / All |
 | FM Tx tones | FM transmit tones (below) |
 | Digital mic / FM mic | Microphone gain: Digital mic for all the digital modes (DMR, P25, NXDN, YSF, D-STAR, M17; default 16, 1 dB a step; 10 dB quieter than up to 0.12.10, where it was louder than most stations: raise it if you are told you sound too quiet), FM mic for FM |
 | VOX Thres. / VOX Tail | VOX: 0 = off, smaller is more sensitive; how long it keeps transmitting after you stop |
 | Prompt | Silent (no key beeps, no prompt beeps) / Beep / No Keys (key beeps off, prompts still beep); no voice prompts yet |
+
+Your own tones (CPS, General > Tones): a **boot tone**, a **talk permit tone** (when PTT is pressed in a digital mode,
+before the radio transmits) and a **low battery tone**, as Hz/ms notes; empty: the built-in tone (talk permit: none).
 | Rx AGC | Automatic gain of digital voice receive: DMR, P25, YSF, D-STAR, M17, NXDN (Off / Very soft / Soft / Medium / Loud / Max: how loud it levels the voice; Loud suits most, Max is at the edge of clipping); FM is not processed |
 | APRS denoise | On (default): on a channel that receives APRS, the FM sound (played through the radio's CPU there) has its background hiss and whine reduced; Off: played as received |
+| Bass / Treble | The received voice's low (below ~400 Hz) and high (above ~2 kHz) tones, -6 .. +6 dB in 2 dB steps, 0 = off (default), in every mode. On FM, while one is set, the sound goes through the radio's CPU (as on APRS channels: about 10 ms later, its hiss reduced with APRS denoise on) |
 | APRS sound | On (default): a channel that receives APRS plays as any FM channel (the packets heard); Off: its speaker stays silent, the packets are still decoded (Last heard, the banner), e.g. an APRS frequency on VFO B in dual watch. The Monitor key still opens it |
 
 <img src="manual/en/fm-tx-tones.png" alt="FM Tx tones">
@@ -1052,7 +1121,7 @@ SK1 + 3) and **APRS options**, these settings.
 - Gateway: the DMR ID of the gateway that receives the LRRP reports, 222999 by default (BrandMeister's APRS gateway);
   the menu key opens the number entry.
 - QR map: the map a position's QR code opens with (GPS → Position QR code), geo: by default.
-- Station popup: how an APRS station heard is shown. Banner (default): a banner at the bottom for 10 s, any key closes it, **the menu key opens the station's page** (compass with distance and bearing, position, locator, comment). Full page: the station's page opens at once over the home screens and dual watch and stays until a key (in a menu or while transmitting it is still the banner; an open station page shows the new station).
+- Station popup: how an APRS station heard is shown. Banner (default): a banner at the bottom for 10 s, any key closes it, **the menu key opens the station's page** (compass with distance and bearing, position, locator, comment). Full page: the station's page opens at once over the home screens and dual watch and closes after 10 s; a key pressed meanwhile keeps it open (dual watch stands still while the page is open; in a menu or while transmitting it is still the banner; an open station page shows the new station).
 - Repeat beacons: After 10 min (default): a station heard again within 10 minutes is only updated in Last heard; Every one: each beacon is shown (e.g. to follow someone's position in a search).
 - Station popup and Repeat beacons are kept in the radio, not in the CPS's settings.
 - Send via, the gateway and the QR map are kept in the radio, not in the CPS's settings. Sending over DMR is still experimental: a
@@ -1197,7 +1266,7 @@ firmware: see the README.
   see [13](#13-cps-hotspot-firmware-update)), else as its ID.
 - M17: simplex voice and text messages only (no other packet data, no encryption), always to ALL; the voice is duller than DMR / NXDN (Codec 2 3200).
 - YSF: DN / VW simplex voice only, always to ALL; no Wires-X, pictures or other data. GPS rides in DN / V-D1 calls only (VW has none); the transmit side has not been tested with a Yaesu radio.
-- D-STAR: voice and the message (no GPS / D-PRS, fast data); one repeater (the CPS's General page); YOUR set in the CPS only; tone frames are not played.
+- D-STAR: voice and the message (no GPS / D-PRS, fast data); tone frames are not played.
 - SSTV: one received picture and one to send are kept; no text or callsign is added to a picture; the receiver
   runs only on its page; FM only. Sending from a satellite has not been tried on the air.
 - Not fully tested on the air yet: the hotspot's CW ID, satellite passes, talkaround, distance sort.

@@ -85,12 +85,17 @@
 #include "sms_screen.h"
 #include "aprs_station.h"
 #include "p25_lockouts.h"
+#include "fwdata.h"
+#include "sleep.h"
 
 volatile unsigned long freertos_assert_line = 0;
 
 // The screens that go over all others: the hotspot's (not while secured: security.h), the CPS's
 static bool screen_hooks(const ui_event_t *ev)
 {
+    if (sleep_hook(ev)) { // the auto sleep, first: a key from the cable that wakes the radio does only that
+        return true;
+    }
     cli_ui_event(ev); // the command line's "set vfo=" and "dual on|off" (cli_ui.c)
     language_poll(); // languages or fonts written by the CPS
     if ((ev->type == UI_EVENT_DATA) && (ev->what & (UI_DATA_TIME | UI_DATA_GPS)) &&
@@ -108,6 +113,7 @@ int main(void)
     leds_init();
 
     flash_init();
+    fwdata_check(); // the overlays and the accented letters in the data flash: this build's?
     debug_log_init();
     security_load();
     extra_options_load();

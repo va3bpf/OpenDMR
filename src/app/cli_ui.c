@@ -42,12 +42,14 @@
 #include "settings.h"
 #include "channel_screen.h"
 #include "vfo_screen.h"
+#include "scan_ident.h"
 #include "channel_grid.h"
 #include "channel_value.h"
 #include "menus.h"
 #include "key_settings.h"
 #include "dual_watch.h"
 #include "power.h"
+#include "idle.h"
 #include "input.h"
 #include "cli.h"
 
@@ -56,7 +58,7 @@
 // The screens with a name in the state (the others: "other")
 extern const ui_screen_t channel_screen, vfo_screen, dual_watch_screen, channel_details_screen, fm_radio_screen,
     gps_screen, rssi_screen, satellite_screen, last_heard_screen, number_entry_screen, pin_screen, cps_screen,
-    hotspot_screen, message_box_screen, calibration_screen, freq_cal_screen, ident_screen;
+    hotspot_screen, message_box_screen, calibration_screen, freq_cal_screen, ident_screen, freq_entry_screen;
 
 static const struct {
     const ui_screen_t *screen;
@@ -76,6 +78,7 @@ static const struct {
     {&satellite_screen, "satellite"},
     {&last_heard_screen, "last_heard"},
     {&number_entry_screen, "number_entry"},
+    {&freq_entry_screen, "freq_entry"},
     {&pin_screen, "pin"},
     {&cps_screen, "cps"},
     {&hotspot_screen, "hotspot"},
@@ -173,6 +176,14 @@ static void state_channel(cli_out_t *out)
         cli_put(out, "tx", "%lu", (unsigned long)v->tx_freq);
         cli_put(out, "mode", "%s", codeplug_mode_name(v->mode));
         cli_put(out, "scan", "%s", SCAN_STATES[vfo_screen_scanning()]);
+
+        uint32_t frequency; // the last signal the scan identified
+        int dbm;
+        char what[40];
+
+        if (scan_ident_row(0, &frequency, what, sizeof(what), &dbm)) {
+            cli_put(out, "scan_found", "%lu %d %s", (unsigned long)frequency, dbm, what);
+        }
     } else {
         codeplug_channel_t c;
         int number = channel_screen_channel;
@@ -203,7 +214,7 @@ static void state_channel(cli_out_t *out)
 }
 
 // "dual": on, its paths (A / B for the VFOs, else the channel's number), the selected one and the one on the radio
-// (1 / 2), its state (watching, checking, receiving, hang)
+// (1 / 2), its state (watching, checking, receiving, hang), each path's last call
 static void put_path(cli_out_t *out, const char *key, int16_t ref)
 {
     if (ref < 0) {
@@ -225,6 +236,15 @@ static void state_dual(cli_out_t *out)
     cli_put(out, "dual_current", "%d", info.current + 1);
     cli_put(out, "dual_tx", "%d", info.tx + 1);
     cli_put(out, "dual_state", "%s", info.state);
+    for (int i = 0; i < 2; i++) { // the last call on the path's card (#734)
+        const char *key = (i == 0) ? "dual_last1" : "dual_last2";
+
+        if (info.last_time[i] == NULL) {
+            cli_put(out, key, "none");
+        } else {
+            cli_put(out, key, "%s %s", info.last_time[i], info.last_who[i]);
+        }
+    }
 }
 
 const cli_state_t cli_ui_states[] = {
@@ -367,6 +387,15 @@ static void run_power_off(cli_args_t *args, cli_out_t *out)
         return;
     }
     power_off_request();
+    cli_ok(out);
+}
+
+// sleep: the auto sleep now (the input task at its next second check); a key or the knob wakes the radio, a "key" from
+// the cable too
+static void run_sleep(cli_args_t *args, cli_out_t *out)
+{
+    (void)args;
+    idle_sleep_now();
     cli_ok(out);
 }
 
@@ -811,8 +840,10 @@ const cli_command_t cli_ui_commands[] = {
     {"knob", "", run_knob},
     // ptt on|off: the PTT pressed or released; press|release: held, scanned by the input task (long, repeats)
     {"ptt", "", run_ptt},
-    // power off: saved as at power off, then dark as after the auto power off (the knob on: the power stays on)
+    // power off: saved as at power off, then dark (the knob on: the power stays on)
     {"power off", "", run_power_off},
+    // sleep: the auto sleep now; a key (or "key" here) wakes the radio
+    {"sleep", "", run_sleep},
     // set [vfo=A|B] KEY=VALUE ...: the VFO or the channel shown (vfo=: that VFO, whatever is shown), as the keys would (a VFO saved at power off, a channel's until
     // it is loaded again): rx= tx= (10 Hz) mode=FM|DMR|AM|USB|LSB|P25|NXDN|M17|YSF|D-STAR ts=1|2 power=0-10 (0: the master's) sql=0-21
     // bw=12.5|25 rx_tone= tx_tone=none|88.5|D023N|D023I; the mode's value: cc= (DMR) nac= (P25, hex) ran= (NXDN)
