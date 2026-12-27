@@ -32,6 +32,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "codeplug.h"
+
 // The P25 Phase 1 receiver (docs/p25.md): the HR_C7000's physical layer receive (p25_phy.c) into p25-core's receiver
 // and IMBE decoder (the p25/ submodule; the decoder in the overlay RAM), the voice to the speaker. Started by radio.c
 // on a P25 channel, once the RF and the modem are set up as for DMR.
@@ -68,6 +70,8 @@ void p25_radio_transmit(bool on);
 // group transmitted to (tx_target.c; 0: none, 1 then); trunk following takes grants by the DMR filter (p25_radio.c
 // grant_wanted())
 void p25_radio_set_target(uint16_t nac, uint16_t tgid);
+// With it: the channel's Multisite (codeplug_channel_p25_multisite()), its control channel's sites listed
+void p25_radio_set_multisite(bool on);
 void p25_ev_log(uint16_t event, uint16_t arg); // the delay log (p25_radio.c), also for DMR to compare
 bool p25_radio_transmitting(void); // asked, or still sending
 // The NAC to show for a channel: its own, or set to any NAC (F7E, F7F) the one heard since the channel started (#454)
@@ -82,6 +86,25 @@ void p25_radio_drop_group(uint16_t tg);
 // the channel changes; the held talk group, 0 when none (or no trunk following)
 void p25_radio_hold(uint16_t tg);
 uint16_t p25_radio_held_group(void);
+// Multisite following (codeplug_channel_p25_multisite): the neighbour sites heard on the current control channel.
+typedef struct {
+    uint8_t rfss;
+    uint8_t site;
+    uint16_t channel; // the 16-bit downlink channel as P25 sends it (4-bit identifier + 12-bit number)
+} p25_site_view_t;
+
+int p25_radio_sites_count(void);                      // how many (0 if Multisite Off)
+bool p25_radio_site_get(int index, p25_site_view_t *out); // false: no such index
+// The downlink frequency (10 Hz) of a site's 16-bit channel, from the current band plan; 0 while its IDEN_UP isn't
+// known. For the screens to show "No plan" until then, and for p25_radio_site_select() to follow.
+uint32_t p25_radio_site_frequency(uint16_t channel);
+// To a site's control channel (a call being followed ended), until the channel is set up again; false: no frequency
+// for it yet, or Multisite off
+bool p25_radio_site_select(int index);
+bool p25_radio_site_current(uint8_t *rfss, uint8_t *site); // the site tuned to; false: not heard yet, or Multisite off
+bool p25_radio_neighbour_site(void); // on a site picked, not on the channel's own frequency
+// The receive frequency to show for a channel: its own, or the site's picked on it
+uint32_t p25_radio_shown_frequency(const codeplug_channel_t *channel);
 extern volatile uint32_t p25_tx_source; // 0 the mic, 1 test frames (p25_phy_tx_frame())
 extern volatile uint32_t p25_tx_stats[4]; // calls, LDUs, encoder frames, mic buffers
 

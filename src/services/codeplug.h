@@ -144,7 +144,8 @@ typedef struct {
 #define CODEPLUG_P25_NAC_RX_ANY  0xF7E // receive: any NAC (0xF7F too, the repeater's)
 #define CODEPLUG_P25_NAC_MAX     0xFFF
 // A P25 trunked system's control channel (channel details, P25 trunking): trunk following takes its grants
-// (p25_radio.c), it never transmits. NXDN96 (channel details, Rate): an NXDN channel at 9600 bps (4800 symbols/s,
+// (p25_radio.c), it never transmits. Multisite (channel details, a P25 trunk channel): the neighbour sites are
+// followed, the RX NAC is any (F7E). NXDN96 (channel details, Rate): an NXDN channel at 9600 bps (4800 symbols/s,
 // 12.5 kHz); without it NXDN48. VW (channel details, Rate): a YSF channel that transmits Voice FR (VW, IMBE) instead of
 // DN (V/D mode 2); either is received. flag3 (byte 50), used by nothing else; the
 // CPS keeps it. A bit of its own, not the bandwidth's (flag4 0x02): the bandwidth row doesn't choose the rate, and a
@@ -152,10 +153,17 @@ typedef struct {
 #define CODEPLUG_FLAG3_P25_TRUNK 0x01
 #define CODEPLUG_FLAG3_NXDN96    0x02
 #define CODEPLUG_FLAG3_YSF_VW    0x04
+#define CODEPLUG_FLAG3_P25_MULTISITE 0x08 // a P25 trunk channel that follows neighbour sites; its RX NAC is any (F7E)
 #define CODEPLUG_FLAG4_RX_ONLY   0x04
 static inline bool codeplug_channel_p25_trunk(const codeplug_channel_t *channel)
 {
     return (channel->mode == CODEPLUG_MODE_P25) && (channel->flag3 & CODEPLUG_FLAG3_P25_TRUNK);
+}
+// P25 trunk following with the neighbour-site list (channel details, Multisite): only a trunk channel; its receive
+// NAC is forced to F7E (any) while on, without writing the channel's own NAC.
+static inline bool codeplug_channel_p25_multisite(const codeplug_channel_t *channel)
+{
+    return codeplug_channel_p25_trunk(channel) && (channel->flag3 & CODEPLUG_FLAG3_P25_MULTISITE);
 }
 static inline bool codeplug_channel_nxdn96(const codeplug_channel_t *channel)
 {
@@ -176,6 +184,12 @@ static inline uint16_t codeplug_p25_nac(const codeplug_channel_t *channel)
         return CODEPLUG_P25_NAC_DEFAULT;
     }
     return (uint16_t)(((channel->unused2 & 0x0F) << 8) | channel->tx_colour);
+}
+// The NAC the receiver uses on a P25 channel: the channel's own, unless it is a multisite trunk channel (then any).
+// The channel's stored NAC is left untouched, so turning Multisite off restores it at once.
+static inline uint16_t codeplug_channel_p25_rx_nac(const codeplug_channel_t *channel)
+{
+    return codeplug_channel_p25_multisite(channel) ? CODEPLUG_P25_NAC_RX_ANY : codeplug_p25_nac(channel);
 }
 // A channel's own DMR ID (OpenGD77's optional DMR ID: libre_dmr_flag1 0x80, the ID in rx_signaling, arts_interval,
 // encrypt), 0 if it has none: transmitted instead of the radio's (dmr_compat_set_channel(), #194)

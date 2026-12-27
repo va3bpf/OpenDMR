@@ -99,7 +99,7 @@ static void draw_frequencies(int32_t card_bottom)
     }
     separator_draw(IN_X, card_bottom - FOOT_LINE, FB_WIDTH - WIDGET_SAFE - 10 - IN_X);
     for (int tx = 0; tx < 2; tx++) {
-        uint32_t frequency = tx ? channel.tx_freq : channel.rx_freq;
+        uint32_t frequency = tx ? channel.tx_freq : p25_radio_shown_frequency(&channel);
 
         if (tx && codeplug_channel_rx_only(&channel)) {
             snprintf(shown, sizeof(shown), "--");
