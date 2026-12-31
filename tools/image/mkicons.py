@@ -273,9 +273,18 @@ def chip(p):
         p.line(30, at, 36, at, width=2)
 
 
+def scan_memories(p):
+    p.box(5, 6, 27, 33)
+    p.line(10, 12, 22, 12)
+    p.line(10, 18, 19, 18)
+    p.line(10, 24, 17, 24)
+    p.ring(27, 26, 6.5)
+    p.line(31.8, 30.8, 37, 36)
+
+
 ICONS = (zone, contacts, last_heard, messages, aprs, fm_radio, tools, options, about, rssi, freq_detect, lockouts, gps,
          satellite, sstv, acars, weather, general, radio, display, sound, keys, language, calibration, freq_cal, contact,
-         contact_add, inbox, outbox, write, presets, beacon, handset, chip)
+         contact_add, inbox, outbox, write, presets, beacon, handset, chip, scan_memories)
 
 
 def drawn(icon):

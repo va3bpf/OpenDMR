@@ -67,6 +67,7 @@ typedef enum {
     ICONS_LARGE_BEACON,
     ICONS_LARGE_HANDSET,
     ICONS_LARGE_CHIP,
+    ICONS_LARGE_SCAN_MEMORIES,
     ICONS_LARGE_COUNT
 } icons_large_id_t;
 

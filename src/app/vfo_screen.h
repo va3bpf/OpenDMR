@@ -62,15 +62,16 @@ int vfo_screen_current(void);
 codeplug_channel_t *vfo_screen_vfo(int vfo);
 // A VFO changed from outside the VFO screen (the command line's "set vfo="): written at power off
 void vfo_screen_mark_changed(int vfo);
-void vfo_screen_save(int vfo); // after a change from another screen: written to the codeplug at once
+void vfo_screen_save(int vfo);            // after a change from another screen: written to the codeplug at once
 void vfo_screen_set_power(uint8_t power); // Power To All (codeplug_set_all_power()): the VFOs in RAM take it
 // A signal the scan identified (scan_ident.c): the VFO in use on its frequency (the TX offset kept) and mode, shown
 void vfo_screen_take_found(uint32_t frequency, const ident_result_t *found);
-int vfo_screen_scanning(void);    // 0 no scan, 1 scanning, 2 standing on a signal (the test interface)
+int vfo_screen_scanning(void);
+void vfo_screen_start_scan(void);    // 0 no scan, 1 scanning, 2 standing on a signal (the test interface)
 void vfo_screen_tone_scan(int type); // the quick menu: the receive tone scanned (0 all, 1 CTCSS, 2 DCS, 3 iDCS)
 // The dual watch: a frequency being typed drawn at x, y in font (false: none); typed
 bool vfo_screen_draw_entry(int32_t x, int32_t y, const font_t *font);
-bool vfo_screen_typing(void); // a frequency being typed
+bool vfo_screen_typing(void);   // a frequency being typed
 unsigned vfo_screen_step(void); // the step of the VFO in use, 10 Hz units
 // The digits the step changes in a frequency drawn at x, y in style (freq_text.h; y the large font's line top): a ^
 // under each, rows high, its rows 1, 3, 5 ... pixels wide (green RX, red TX)

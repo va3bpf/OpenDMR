@@ -60,6 +60,7 @@
 #include "icons_large.h"
 #include "widgets.h"
 #include "lockouts.h"
+#include "scan_memories.h"
 
 #define TIMEZONE_UTC      64   // timezone: lower 7 bits, quarters of an hour from UTC - 64
 #define TIMEZONE_LOCAL    0x80 // timezone: show the local time
@@ -126,8 +127,8 @@ static void font_size_format(char *buffer, size_t size)
 
 static void font_size_change(int direction, uint8_t modifiers)
 {
-    int value = CLAMP((int)extra_options_font_size() + direction, EXTRA_OPTION_FONT_SIZE_NORMAL,
-                      EXTRA_OPTION_FONT_SIZE_LARGE);
+    int value =
+        CLAMP((int)extra_options_font_size() + direction, EXTRA_OPTION_FONT_SIZE_NORMAL, EXTRA_OPTION_FONT_SIZE_LARGE);
 
     (void)modifiers;
     extra_options_set_font_size((uint8_t)value);
@@ -391,7 +392,11 @@ static const ui_custom_t signal_dbm = {
 // Channels with only their name (and zone, talk group...), without the RX / TX frequencies: Off, in Dual Watch only
 // (the single channel screen has room for them, #252), or All (the channel screen too). The VFO keeps its own
 // frequency: there is nothing to tune without it.
-enum { HIDE_FREQUENCY_OFF, HIDE_FREQUENCY_DUAL_WATCH, HIDE_FREQUENCY_ALL };
+enum {
+    HIDE_FREQUENCY_OFF,
+    HIDE_FREQUENCY_DUAL_WATCH,
+    HIDE_FREQUENCY_ALL
+};
 
 static int hide_frequency_get(void)
 {
@@ -429,7 +434,8 @@ static const ui_custom_t hide_frequency = {
 // The display style (extra_options.h, #368): Colour, or Classic (the controls as up to 0.11: today the S meter)
 static void style_format(char *buffer, size_t size)
 {
-    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_STYLE_CLASSIC) ? TEXT_STYLE_CLASSIC : TEXT_STYLE_COLOUR));
+    snprintf(buffer, size, "%s",
+             text(extra_option(EXTRA_OPTION_STYLE_CLASSIC) ? TEXT_STYLE_CLASSIC : TEXT_STYLE_COLOUR));
 }
 
 static void style_change(int direction, uint8_t modifiers)
@@ -522,13 +528,8 @@ static const ui_item_t options_items[] = {
 };
 
 static const uint8_t options_icons[] = {
-    ICONS_LARGE_GENERAL,
-    ICONS_LARGE_RADIO,
-    ICONS_LARGE_DISPLAY,
-    ICONS_LARGE_SOUND,
-    ICONS_LARGE_KEYS,
-    ICONS_LARGE_LANGUAGE,
-    ICONS_LARGE_FREQ_CAL,
+    ICONS_LARGE_GENERAL, ICONS_LARGE_RADIO,    ICONS_LARGE_DISPLAY,  ICONS_LARGE_SOUND,
+    ICONS_LARGE_KEYS,    ICONS_LARGE_LANGUAGE, ICONS_LARGE_FREQ_CAL,
 };
 _Static_assert(sizeof(options_icons) == (sizeof(options_items) / sizeof(options_items[0])), "an icon each");
 
@@ -568,6 +569,7 @@ enum {
     TOOLS_SSTV,
     TOOLS_ACARS,
     TOOLS_WEATHER,
+    TOOLS_SCAN_MEMORIES,
     TOOLS_ITEMS
 };
 
@@ -580,6 +582,8 @@ static const ui_item_t tools_items[TOOLS_ITEMS] = {
     [TOOLS_SSTV] = {TEXT_SSTV, ICONS_IMAGE, UI_ITEM_SCREEN, &sstv_screen, NULL},
     [TOOLS_ACARS] = {TEXT_ACARS, ICONS_TX, UI_ITEM_SCREEN, &acars_screen, NULL},
     [TOOLS_WEATHER] = {TEXT_WEATHER, ICONS_FM_RADIO, UI_ITEM_SCREEN, &weather_screen, NULL},
+    [TOOLS_SCAN_MEMORIES] = {TEXT_SCAN_MEMORIES, ICONS_SCAN, UI_ITEM_SCREEN, &pick_list_screen,
+                             (void *)&scan_memories_list},
 };
 
 static const uint8_t tools_icons[TOOLS_ITEMS] = {
@@ -591,6 +595,7 @@ static const uint8_t tools_icons[TOOLS_ITEMS] = {
     [TOOLS_SSTV] = ICONS_LARGE_SSTV,
     [TOOLS_ACARS] = ICONS_LARGE_ACARS,
     [TOOLS_WEATHER] = ICONS_LARGE_WEATHER,
+    [TOOLS_SCAN_MEMORIES] = ICONS_LARGE_SCAN_MEMORIES,
 };
 
 static const ui_list_t tools_menu = {
@@ -600,12 +605,18 @@ static const ui_list_t tools_menu = {
     .large_icons = tools_icons,
 };
 
-enum { ABOUT_RADIO_INFO, ABOUT_FIRMWARE_INFO, ABOUT_CALIBRATION, ABOUT_ITEMS };
+enum {
+    ABOUT_RADIO_INFO,
+    ABOUT_FIRMWARE_INFO,
+    ABOUT_CALIBRATION,
+    ABOUT_ITEMS
+};
 
 static const ui_item_t about_items[ABOUT_ITEMS] = {
     [ABOUT_RADIO_INFO] = {TEXT_RADIO_INFO, ICONS_RADIO_INFO, UI_ITEM_SCREEN, &radio_info_screen, NULL},
     [ABOUT_FIRMWARE_INFO] = {TEXT_FIRMWARE_INFO, ICONS_INFO, UI_ITEM_SCREEN, &firmware_info_screen, NULL},
-    [ABOUT_CALIBRATION] = {TEXT_CALIBRATION, ICONS_WRENCH, UI_ITEM_SCREEN, &calibration_screen, NULL}, // to look at only
+    [ABOUT_CALIBRATION] = {TEXT_CALIBRATION, ICONS_WRENCH, UI_ITEM_SCREEN, &calibration_screen,
+                           NULL}, // to look at only
 };
 
 static const uint8_t about_icons[ABOUT_ITEMS] = {
@@ -692,7 +703,7 @@ static const struct {
     {23, &channel_details_item},
     {24, &about_items[ABOUT_FIRMWARE_INFO]},
     {25, &aprs_menu_items[APRS_MENU_OPTIONS]}, // "APRS options", in the APRS menu since #684
-    {26, &main_menu_items[MAIN_FM_RADIO]}, // 20, the theme: not here (the design's colours)
+    {26, &main_menu_items[MAIN_FM_RADIO]},     // 20, the theme: not here (the design's colours)
 };
 
 const ui_item_t *menus_quick_item(int menu)

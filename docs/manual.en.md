@@ -724,7 +724,7 @@ by its place (1 top left, 9 bottom right). The back key goes back.
 | 4 | **Messages** | [Messages](#messages), the number of unread ones beside the icon |
 | 5 | **APRS** | Stations heard, Send beacon now, [APRS options](#aprs-options) |
 | 6 | **FM radio** | [FM radio](#fm-radio-sk1) |
-| 7 | **Tools** | 1 RSSI, 2 Freq detect, 3 [Scan lockouts](#7-scanning), 4 GPS, 5 Satellite, 6 SSTV, 7 ACARS, 8 [Weather Radio](#weather-radio) |
+| 7 | **Tools** | 1 RSSI, 2 Freq detect, 3 [Scan lockouts](#7-scanning), 4 GPS, 5 Satellite, 6 SSTV, 7 ACARS, 8 [Weather Radio](#weather-radio), 9 [Scan memories](#scan-memories) |
 | 8 | **Options** | [Options](#11-options) |
 | 9 | **About** | Radio info, Firmware info, [Calibration data](#calibration-data) |
 
@@ -1027,6 +1027,21 @@ while this page is open.
 
 An alert opens the speaker with its data header (SAME) or its 1050 Hz tone, and it closes again when the end of the
 message is received, after 5 minutes at the latest. The weekly and monthly tests open it as well.
+
+### Scan memories
+
+Main menu → Tools → **Scan memories**: up to 32 saved VFO scan configurations, kept in flash when the radio is off.
+Initially empty, showing **+ Add** to create a new entry from the current VFO.
+
+Selecting an entry opens its settings:
+
+- **Scan**: loads the memory into the VFO in use, applies its scan range and stop settings, and starts VFO scanning at once.
+- **Name**: edits the memory name with the keypad.
+- **Scan from / Scan to**: the frequency limits (knob / **◀ ▶** or digits on the menu key).
+- **Step**: the VFO frequency step.
+- **Scan mode / Scan delay / Dwell time**: the stop behaviour (**Hold**, **Pause**, **Stop**), pause delay and dwell time for this memory.
+- **Channel details**: opens the full VFO parameter editor (mode, bandwidth, squelch, RX/TX tones, colour code, timeslot, power, TX offset) and saves changes back to the scan memory when closed.
+- **Delete**: removes the memory.
 
 Under **Alerts received** are the alerts whose header was decoded, the newest first; the last 16 or more are kept when
 the radio is off. The **menu key** opens one: what it is, who sent it, when it was issued, until when it is valid, the
