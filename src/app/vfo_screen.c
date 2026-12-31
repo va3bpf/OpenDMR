@@ -107,17 +107,17 @@
 #include "dstar_your.h"
 #include "dstar_radio.h"
 
-#define FREQ_DIGITS     8 // xxx.xxxxx MHz: the frequency in 10 Hz
-#define FREQ_DOT_AFTER  3
-#define POWER_LEVEL_MAX 8 // 10 W; 9 is the user power ("+W-")
-#define POWER_USER      9
-#define SQUELCH_MIN     1 // codeplug sql: 0 the band default, 1 .. 21: 0 .. 100 %
-#define SQUELCH_MAX     21
+#define FREQ_DIGITS          8 // xxx.xxxxx MHz: the frequency in 10 Hz
+#define FREQ_DOT_AFTER       3
+#define POWER_LEVEL_MAX      8 // 10 W; 9 is the user power ("+W-")
+#define POWER_USER           9
+#define SQUELCH_MIN          1 // codeplug sql: 0 the band default, 1 .. 21: 0 .. 100 %
+#define SQUELCH_MAX          21
 #define SQUELCH_PERCENT_STEP 5
 
-#define FLAG2_TIMESLOT_2       0x40
-#define FLAG4_BANDWIDTH_25K    0x02
-#define VFO_STEP_SHIFT         4
+#define FLAG2_TIMESLOT_2    0x40
+#define FLAG4_BANDWIDTH_25K 0x02
+#define VFO_STEP_SHIFT      4
 
 // Layout of drawVfoScreen(), LCD pixels
 #define RX_CARD_Y      60 // the receive and the transmit frequencies, a card each (widgets.h)
@@ -127,7 +127,7 @@
 #define FREQ_BASELINE  47 // the large digits' baseline in a card (freq_text.h): their ink rows 19 - 46, the marks under
 #define STEP_MARK_ROWS 5
 #define TONE_Y         192 // the chips: DMR the TG; FM the tone and the squelch
-#define S_METER_Y   250
+#define S_METER_Y      250
 // The scan's page without the spectrum
 #define PLAIN_FREQ_Y     72
 #define PLAIN_STATE_Y    128
@@ -179,9 +179,8 @@ void vfo_screen_step_mode_changed(codeplug_channel_t *v, uint8_t old_mode)
 }
 
 // The bands of the radio (codeplug_frequency_is_valid()), to go from the end of one to the next with the knob
-static const uint32_t band_edges[][2] = {
-    {1600000, 13699750},  {13700000, 18000000}, {18000250, 19999750},
-    {20000000, 27997500}, {28000000, 52000000}, {52000250, 62800000}};
+static const uint32_t band_edges[][2] = {{1600000, 13699750},  {13700000, 18000000}, {18000250, 19999750},
+                                         {20000000, 27997500}, {28000000, 52000000}, {52000250, 62800000}};
 
 static codeplug_channel_t vfos[2];  // 2 x 64 bytes
 static codeplug_channel_t radio_ch; // the channel for the radio: the VFO with its TG (tx_target_apply())
@@ -193,12 +192,12 @@ static bool dirty[2]; // a VFO changed here, for the power off
 static bool editing_tx = false; // the TX frequency was stepped last: shown large, digits enter it
 
 static scan_t scan = {.swallow_key = UI_KEY_COUNT, .threshold = true}; // the scan page's threshold (UP / DOWN)
-static scan_view_t scan_page; // what the scan page shows (scan_view.h)
-static bool sweeping;             // the scan's radio sweep runs (scan_sweep()); else it checks a signal it found
+static scan_view_t scan_page;                                          // what the scan page shows (scan_view.h)
+static bool sweeping;               // the scan's radio sweep runs (scan_sweep()); else it checks a signal it found
 static codeplug_channel_t sweep_ch; // the VFO as the sweep receives: FM, receive only, no tones, narrow
-static bool identifying;   // the scan stands at a signal the sweep found: what is it (scan_ident.h)
-static bool stop_in_mode;  // it stopped at an identified one: received in the mode found, the VFO's kept until it ends
-static bool scan_stops;    // a signal stops the scan (EXTRA_OPTION_SCAN_STOPS); false: it sweeps on, the cursor picks one
+static bool identifying;            // the scan stands at a signal the sweep found: what is it (scan_ident.h)
+static bool stop_in_mode; // it stopped at an identified one: received in the mode found, the VFO's kept until it ends
+static bool scan_stops; // a signal stops the scan (EXTRA_OPTION_SCAN_STOPS); false: it sweeps on, the cursor picks one
 static int16_t scan_cursor; // the cursor's bin while it sweeps on (the knob moves it)
 static bool menu_down;      // MENU pressed while scanning: its release opens the scan page's menu, held: the cursor
 static int8_t scan_resume;  // the scan page's menu open: the scan's direction, to scan again when back (0: none)
@@ -579,8 +578,8 @@ static bool scan_skipped(uint32_t frequency)
     return scan_skipped_has(&scan_skipped_frequencies, frequency) || scan_skip_has(frequency);
 }
 
-#define SCAN_CURSOR_PEAK_DB 8 // a bin this much over the noise: the cursor on its strongest point
-#define SWEEP_SETTLE_MS 10 // a point's wait: 5 ms smeared signals into the next points, 10 read as 20 did
+#define SCAN_CURSOR_PEAK_DB 8  // a bin this much over the noise: the cursor on its strongest point
+#define SWEEP_SETTLE_MS     10 // a point's wait: 5 ms smeared signals into the next points, 10 read as 20 did
 
 /* The scan's sweep: the radio steps over the range itself (radio_sweep_start(), 10 ms a point, on an FM copy of the
    VFO: sweep_ch) and stops at a point over the noise (and the threshold). The VFO then goes there, on its own mode,
@@ -954,7 +953,7 @@ static void enter(void *arg)
     set_home_mode(true);
     green_down = red_down = false;
     held = 0;
-    scan_on_boot_enter(dual_watch_show()); // dual watch on: shown over this screen, its selected path this VFO
+    scan_on_boot_enter(dual_watch_show());     // dual watch on: shown over this screen, its selected path this VFO
     if ((arg == NULL) && (scan_resume != 0)) { // back from the scan page's menu: on with its settings
         int8_t direction = scan_resume;
         int16_t cursor = scan_cursor;
@@ -1458,9 +1457,21 @@ static bool handle_event(const ui_event_t *ev)
                 case SCAN_KEY_SKIP:
                     ui_key_beep(scan_skipped_add(&scan_skipped_frequencies, vfo()->rx_freq) ? SOUND_KEY : SOUND_ERROR);
                     (void)keymap_action(ev, KEYMAP_SCREEN_VFO);
+                    if (scan.stopped) {
+                        scan.stopped = false;
+                        scan_begin(scan.direction);
+                        scan.move_now = true;
+                    }
                     return true;
                 case SCAN_KEY_SKIP_SAVED:
                     ui_key_beep(scan_skip_add(vfo()->rx_freq) ? SOUND_ACK : SOUND_ERROR);
+                    if (scan.stopped) {
+                        (void)keymap_action(ev, KEYMAP_SCREEN_VFO);
+                        scan.stopped = false;
+                        scan_begin(scan.direction);
+                        scan.move_now = true;
+                        return true;
+                    }
                     // fall through
                 case SCAN_KEY_USED:
                 case SCAN_KEY_STOPPED:
@@ -1514,8 +1525,7 @@ static bool handle_event(const ui_event_t *ev)
                 bool redraw = scan_step();
                 bool was_on_signal = scan_page.on_signal;
 
-                scan_view_track(&scan_page, scan_on_signal(&scan), vfo()->rx_freq, vfo()->rx_freq,
-                                radio_signal_dbm());
+                scan_view_track(&scan_page, scan_on_signal(&scan), vfo()->rx_freq, vfo()->rx_freq, radio_signal_dbm());
                 redraw = scan_view_changed(&scan) || (was_on_signal != scan_page.on_signal) || redraw;
                 if (scan.active) {
                     ui_timer_start(SCAN_TICK_MS);
@@ -1551,9 +1561,8 @@ static bool handle(const ui_event_t *ev)
         return false;
     }
     {
-        ysf_hash_result_t hash =
-            ysf_hash_event(ev, (vfo()->mode == CODEPLUG_MODE_YSF), scan.active || tone_scan.active,
-                           keymap_action(ev, KEYMAP_SCREEN_VFO) == KEYMAP_NUMBER_ENTRY);
+        ysf_hash_result_t hash = ysf_hash_event(ev, (vfo()->mode == CODEPLUG_MODE_YSF), scan.active || tone_scan.active,
+                                                keymap_action(ev, KEYMAP_SCREEN_VFO) == KEYMAP_NUMBER_ENTRY);
 
         if (hash == YSF_HASH_WAIT) {
             return true;
@@ -1677,7 +1686,7 @@ static void draw_frequency(int32_t card_y, bool is_tx, uint32_t frequency, unsig
     const freq_style_t *style = &FREQ_STYLE_VFO;
     bool selected = (editing_tx == is_tx);
     uint16_t lit = theme_colour(is_tx ? THEME_COLOUR_TX : THEME_COLOUR_RX);
-    uint16_t colour = selected ? lit : card_edge_dimmed(lit); // the one the keys change lit, the other one dimmed
+    uint16_t colour = selected ? lit : card_edge_dimmed(lit);  // the one the keys change lit, the other one dimmed
     int32_t y = card_y + FREQ_BASELINE - style->large->ascent; // the large digits' line top
     char buffer[16];
 

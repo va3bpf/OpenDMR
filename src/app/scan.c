@@ -50,29 +50,39 @@
 #include "text.h"
 #include "extra_options.h"
 
-#define SETTLE_MS       30   // after a change, before the carrier is believed (SCAN_FREQ_CHANGE_SETTLING_INTERVAL)
-#define SHORT_PAUSE_MS  500  // a carrier: time for the tone or the audio (SCAN_SHORT_PAUSE_TIME)
+#define SETTLE_MS      30  // after a change, before the carrier is believed (SCAN_FREQ_CHANGE_SETTLING_INTERVAL)
+#define SHORT_PAUSE_MS 500 // a carrier: time for the tone or the audio (SCAN_SHORT_PAUSE_TIME)
 // DMR sync (or a P25 data unit): time for the audio. The main firmware waits (1 superframe + 1 timeslot) x 4 = 1560 ms;
 // joining a DMR call already going on (as a scan does), the audio came 0.6 to 1.9 s after the retune (measured)
-#define SYNC_PAUSE_MS   2000 // 0.9: less dead time when the scan lands on an ongoing DMR call (still above the
-                             // measured 0.6 - 1.9 s until its audio; 1500 ms missed calls that start late)
-#define TIMESLOT_MS     30
+#define SYNC_PAUSE_MS                                                                                                    \
+    2000 // 0.9: less dead time when the scan lands on an ongoing DMR call (still above the                            \ \
+        // measured 0.6 - 1.9 s until its audio; 1500 ms missed calls that start late)
+#define TIMESLOT_MS 30
 // DMR and P25: a step long enough to see a transmission without a repeater in the signal strength (on 27.5 ms of
 // every 60: radio_scan_peak() reads every few ms), then up to SIGNAL_WAIT_MS where it rose SIGNAL_RISE over the noise
 // floor: the HR_C7000 found the DMR sync 100 to 300 ms after the retune (measured, 50 mW a metre away)
 #define DIGITAL_STEP_MS 50
 #define SIGNAL_WAIT_MS  400
 // D-STAR joined late: its frames confirmed by the next data sync (every 420 ms) after the one that found them
-#define DSTAR_WAIT_MS   900
-#define STAR_HOLD_MS    5000 // * held on a paused one: it stays there until the release or the long press
-#define SIGNAL_RISE     8    // raw steps (about dB): the floor moved 76 - 82 from one frequency to another
-#define FLOOR_WEIGHT    8    // the floor: a moving average of the steps without a signal
+#define DSTAR_WAIT_MS 900
+#define STAR_HOLD_MS  5000 // * held on a paused one: it stays there until the release or the long press
+#define SIGNAL_RISE   8    // raw steps (about dB): the floor moved 76 - 82 from one frequency to another
+#define FLOOR_WEIGHT  8    // the floor: a moving average of the steps without a signal
 // TETRA, the channel scan: a step whose signal is not SIGNAL_RISE over the floor is left after this (#798): a cell that
 // can be decoded is 10 dB over the noise. Direct mode sends one timeslot of four, 42 ms between two: longer than that
 #define TETRA_QUIET_MS 80
 
-enum { MODE_HOLD, MODE_PAUSE, MODE_STOP }; // settings.scan_mode_pause
-enum { STATE_SCANNING, STATE_SHORT_PAUSED, STATE_PAUSED, STATE_HELD }; // held: UP / DOWN paused it there
+enum {
+    MODE_HOLD,
+    MODE_PAUSE,
+    MODE_STOP
+}; // settings.scan_mode_pause
+enum {
+    STATE_SCANNING,
+    STATE_SHORT_PAUSED,
+    STATE_PAUSED,
+    STATE_HELD
+}; // held: UP / DOWN paused it there
 
 scan_kind_t scan_kind_of(int mode)
 {
@@ -217,10 +227,10 @@ static void floor_update(scan_t *scan)
     if (samples == 0) {
         return;
     }
-    scan->floor = (scan->floor == 0)
-                      ? peak
-                      : (uint8_t)((((uint32_t)scan->floor * (FLOOR_WEIGHT - 1)) + peak + (FLOOR_WEIGHT / 2)) /
-                                  FLOOR_WEIGHT);
+    scan->floor =
+        (scan->floor == 0)
+            ? peak
+            : (uint8_t)((((uint32_t)scan->floor * (FLOOR_WEIGHT - 1)) + peak + (FLOOR_WEIGHT / 2)) / FLOOR_WEIGHT);
 }
 
 void scan_moved(scan_t *scan, uint32_t dwell_ms)
@@ -411,6 +421,10 @@ scan_key_t scan_key(scan_t *scan, const ui_event_t *ev)
     }
     if (!scan->active) {
         if (scan->stopped && (ev->type == UI_EVENT_KEY_PRESS)) {
+            if ((ev->key == UI_KEY_STAR) && (ev->modifiers == 0)) {
+                scan->star_held = true;
+                return SCAN_KEY_USED;
+            }
             scan->stopped = false;
             if (((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN)) && (ev->modifiers == 0)) {
                 scan->direction = (int8_t)((ev->key == UI_KEY_UP) ? 1 : -1);
@@ -465,7 +479,15 @@ scan_key_t scan_rotary(scan_t *scan, int steps)
 
 /* The scan card */
 
-enum { VIEW_NONE, VIEW_SCANNING_UP, VIEW_SCANNING_DOWN, VIEW_SIGNAL, VIEW_PAUSED, VIEW_STOPPED, VIEW_HELD };
+enum {
+    VIEW_NONE,
+    VIEW_SCANNING_UP,
+    VIEW_SCANNING_DOWN,
+    VIEW_SIGNAL,
+    VIEW_PAUSED,
+    VIEW_STOPPED,
+    VIEW_HELD
+};
 
 // What the card shows: VIEW_x, and the seconds left of a pause (*left_ms: its milliseconds)
 static int view_of(const scan_t *scan, uint32_t *left_ms)
@@ -516,8 +538,8 @@ void scan_card_fill(const scan_t *scan, scan_card_t *card, char *title, size_t s
             card->colour = THEME_COLOUR_RX;
             snprintf(title, size, "%s %lu s", text(TEXT_SCAN_PAUSED), (unsigned long)((left_ms + 999) / 1000));
             card->hint = text(TEXT_SCAN_HINT_SIGNAL);
-            card->bar = (int16_t)((pause_ms > 0) ? (((left_ms > pause_ms) ? pause_ms : left_ms) * 1000U / pause_ms)
-                                                 : -1);
+            card->bar =
+                (int16_t)((pause_ms > 0) ? (((left_ms > pause_ms) ? pause_ms : left_ms) * 1000U / pause_ms) : -1);
             break;
         case VIEW_HELD:
             card->colour = THEME_COLOUR_ACCENT;
@@ -589,7 +611,6 @@ bool scan_skipped_add(scan_skipped_t *skipped, uint32_t value)
 }
 
 /* Skipped for good: VFO frequencies (the channels have their skip flags in the codeplug) */
-
 
 typedef struct {
     uint32_t count;

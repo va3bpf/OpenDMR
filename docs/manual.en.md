@@ -590,8 +590,9 @@ While transmitting:
   - A wide range takes longer (10 ms a point: 10 MHz in 12.5 kHz steps about 8 s a pass), so a short transmission may
     be missed. DMR without a repeater is on the air only half of the time: it may take a few passes. Steps under
     12.5 kHz are slower.
-- After a Stop mode scan stopped on a signal its card stays: **▲** / **▼** or the knob scan again that way; any other
-  key takes the card away (the channel or VFO screen as usual).
+- After a Stop mode scan stopped on a signal its card stays: **▲** / **▼** or the knob scan again that way; **\*** locks
+  the VFO frequency out (short until power off, held for good) and resumes scanning; any other key takes the card away
+  (the channel or VFO screen as usual).
 - **Lockout** on the channel's or VFO's editing screen (hold the menu key; Off / Temp / Permanent, with the
   knob) is the current channel or frequency: Temp locks it out until the radio is switched off (as a short **\***),
   Permanent for good (as a held **\***; also after a Stop mode scan ended on it), Off puts it back in the scans,
