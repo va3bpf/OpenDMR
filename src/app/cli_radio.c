@@ -31,6 +31,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "acars_radio.h"
+#include "ft8_radio.h"
+#include "settings.h"
+#include "gps.h"
+#include "ssb_radio.h"
 #include "acars_store.h"
 #include "alarm_tone.h"
 #include "aprs_radio.h"
@@ -140,6 +144,52 @@ static void state_acars(cli_out_t *out)
     }
 }
 
+// "ft8": the decoder (running, slots decoded, lost, asked; the last decode's microseconds, the longest; its task's stack
+// never used), the SSB receiver beside it (samples lost, the longest read's microseconds, underruns, frames dropped),
+// the last slot's messages: DT ms, audio Hz, text; where the slots are (ft8_time_t, locked, trim ms), the GPS module
+// (on, fix) and its UTC in seconds and ms (0 0: none)
+static void state_ft8(cli_out_t *out)
+{
+    ft8_radio_state_t s;
+    ft8_entry_t e;
+
+    ft8_radio_state(&s);
+    cli_put(out, "ft8", "%d %lu %lu %lu %lu %lu %lu", ft8_radio_running() ? 1 : 0, (unsigned long)s.slots,
+            (unsigned long)s.lost, (unsigned long)s.asked, (unsigned long)s.decode_us, (unsigned long)s.decode_us_max,
+            (unsigned long)s.stack_free);
+    uint64_t utc = 0;
+
+    (void)gps_utc_ms(&utc);
+    cli_put(out, "ft8_time", "%d %d %d %d %d %lu %lu", (int)s.slot.time, s.slot.locked ? 1 : 0, s.slot.trim_ms,
+            settings.gps >= GPS_MODE_ON ? 1 : 0, gps_has_fix() ? 1 : 0, (unsigned long)(utc / 1000u),
+            (unsigned long)(utc % 1000u));
+    cli_put(out, "ft8_ssb", "%lu %lu %lu %lu", (unsigned long)ssb_radio_missed, (unsigned long)ssb_radio_busy_us_max,
+            (unsigned long)ssb_radio_stats[1], (unsigned long)ssb_radio_dropped);
+    for (int i = 0; (i < s.count) && ft8_radio_message(i, &e); i++) {
+        char key[8] = {'f', 't', '8', '_', (char)('0' + (i / 10)), (char)('0' + (i % 10)), 0};
+
+        cli_put(out, key, "%d %u %s", (int)e.message.dt_ms, (unsigned)e.message.freq_hz, e.message.text);
+    }
+}
+
+// "ft8 sync": a slot starts now; "ft8 gps on|off": the GPS's time used or not (testing without it)
+static void run_ft8_gps(cli_args_t *args, cli_out_t *out)
+{
+    if ((args->count != 1) || ((strcmp(args->word[0], "on") != 0) && (strcmp(args->word[0], "off") != 0))) {
+        cli_error(out, "args");
+        return;
+    }
+    ft8_radio_no_gps = strcmp(args->word[0], "off") == 0;
+    cli_ok(out);
+}
+
+static void run_ft8_sync(cli_args_t *args, cli_out_t *out)
+{
+    (void)args;
+    ft8_radio_sync();
+    cli_ok(out);
+}
+
 // "weather": the alarm tone (ms so far), its squelch open, SAME headers and ends heard; the alerts kept, the newest one
 static void state_weather(cli_out_t *out)
 {
@@ -185,15 +235,8 @@ static void state_sstv(cli_out_t *out)
 static void state_call(cli_out_t *out);
 
 const cli_state_t cli_radio_states[] = {
-    {"radio", state_radio},
-    {"aprs", state_aprs},
-    {"sms", state_sms},
-    {"call", state_call},
-    {"ysf", state_ysf},
-    {"sstv", state_sstv},
-    {"acars", state_acars},
-    {"weather", state_weather},
-    {NULL, NULL},
+    {"radio", state_radio}, {"aprs", state_aprs},   {"sms", state_sms}, {"call", state_call},       {"ysf", state_ysf},
+    {"sstv", state_sstv},   {"acars", state_acars}, {"ft8", state_ft8}, {"weather", state_weather}, {NULL, NULL},
 };
 
 /* ---- A test data burst: the radio task's data path without the DMR engine ("sent" for ms, or failing at once; the
@@ -666,6 +709,8 @@ static void run_sstv_uplink(cli_args_t *args, cli_out_t *out)
 }
 
 const cli_command_t cli_radio_commands[] = {
+    {"ft8 sync", "", run_ft8_sync},
+    {"ft8 gps", "", run_ft8_gps},
     {"aprs beacon", "", run_aprs_beacon},
     {"aprs position", "", run_aprs_position},
     {"aprs gateway", "", run_aprs_gateway},
